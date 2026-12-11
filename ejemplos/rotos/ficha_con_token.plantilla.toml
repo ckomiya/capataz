@@ -1,0 +1,48 @@
+# orquesta/ficha.toml (la edita Chris). Valores ilustrativos.
+[proyecto]
+nombre = "gastos-exp"
+etapa = "mvp"                 # mvp | crecimiento | mantenimiento
+criticidad = "prototipo"      # prototipo | critico
+prioridad = "cuota"           # cuota | rapidez
+cuota_max_lote = 200000       # tokens ponderados de Claude por lote
+proveedores_permitidos = ["opencode"]
+rama_principal = "main"
+hogar_control = "pi"          # máquina donde vive el capataz
+
+[[maquina]]
+nombre = "pi"
+sistema = "linux"
+ram_gb = 16
+ram_libre_gb = 12
+disco_libre_gb = 40
+disponibilidad = "siempre"
+
+[[agente]]
+nombre = "pi-opencode"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["worker", "revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4096"
+clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
+carpeta_trabajo = "/srv/trabajo/pi-opencode/gastos-exp"
+version_opencode = "1.19.6"
+
+[[modelo]]
+id = "opencode/deepseek-v4.1-flash-free"
+grupo_cupo = "zen-gratis-1"
+gratuito = true
+aprobado = true
+roles = ["worker"]
+
+[[modelo]]
+id = "opencode/modelo-revisor-de-ejemplo"   # poner el id real según `opencode models`
+grupo_cupo = "zen-gratis-2"
+gratuito = true
+aprobado = true
+roles = ["revisor", "worker"]
+
+[avisos]
+canal = "telegram"
+token_archivo = "~/.config/capataz/telegram_token"
+token = "PEGAR_TOKEN_FALSO"

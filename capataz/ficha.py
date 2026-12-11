@@ -1,0 +1,238 @@
+"""Lee y valida ficha.toml y reglas.toml (formatos de T3, reglas de claves y red de T7)."""
+from __future__ import annotations
+
+import re
+import tomllib
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .comun import Resultado, buscar_claves, revisar_tabla
+
+S = ("str", True, None, None)  # atajo: texto obligatorio
+
+ESQ_PROYECTO = {
+    "nombre": S,
+    "etapa": ("str", True, ("mvp", "crecimiento", "mantenimiento"), None),
+    "criticidad": ("str", True, ("prototipo", "critico"), None),
+    "prioridad": ("str", True, ("cuota", "rapidez"), None),
+    "cuota_max_lote": ("int", True, None, 1),
+    "proveedores_permitidos": ("lista", True, None, None),
+    "rama_principal": S,
+    "hogar_control": S,
+}
+ESQ_MAQUINA = {
+    "nombre": S,
+    "sistema": ("str", True, ("linux", "windows", "macos"), None),
+    "ram_gb": ("num", True, None, 0),
+    "ram_libre_gb": ("num", True, None, 0),
+    "disco_libre_gb": ("num", True, None, 0),
+    "disponibilidad": ("str|lista", True, None, None),
+}
+ESQ_AGENTE = {
+    "nombre": S,
+    "maquina": S,
+    "herramienta": ("str", True, ("opencode",), None),
+    "roles": ("lista", True, None, None),
+    "estado": ("str", True, ("activo", "retirado"), None),
+    "prueba_minima": ("str", False, None, None),
+    "api": ("str", False, None, None),
+    "clave_api_archivo": ("str", False, None, None),
+    "carpeta_trabajo": ("str", False, None, None),
+    "version_opencode": ("str", False, None, None),
+    "vpn": ("bool", False, None, None),
+}
+ESQ_MODELO = {
+    "id": S,
+    "grupo_cupo": S,
+    "gratuito": ("bool", True, None, None),
+    "aprobado": ("bool", True, None, None),
+    "roles": ("lista", True, None, None),
+}
+ESQ_AVISOS = {
+    "canal": ("str", True, ("telegram", "archivo"), None),
+    "token_archivo": ("str", False, None, None),
+}
+ROLES = ("worker", "revisor")
+
+ESQ_TIEMPOS = {
+    "worker_max_min": ("int", True, None, 1),
+    "revisor_max_min": ("int", True, None, 1),
+    "inactividad_max_min": ("int", True, None, 1),
+}
+ESQ_UMBRALES = {
+    "cuota_vs_claude_solo": ("num", True, None, 0.01),
+    "minutos_chris": ("int", True, None, 1),
+    "defectos_a_main": ("int", True, None, 0),
+}
+ESQ_ESCALADO = {"fallos_para_escalar": ("int", True, None, 1)}
+ESQ_CUPO = {"frases": ("lista", True, None, None)}
+ESQ_WORKER = {"comandos_permitidos": ("lista", False, None, None)}
+
+# Un patrón de comando que contenga esto podría dejar pasar un segundo comando (V5b solo probó ; && $()).
+PROHIBIDO_EN_PATRON = re.compile(r"[;&|<>`$\n\r(){}\\]")
+
+
+def leer_toml(ruta: Path, res: Resultado):
+    """Devuelve el contenido del TOML o None (con el error anotado)."""
+    try:
+        with open(ruta, "rb") as f:
+            return tomllib.load(f)
+    except FileNotFoundError:
+        res.error(ruta.name, f"no existe ({ruta})")
+    except tomllib.TOMLDecodeError as e:
+        res.error(ruta.name, f"TOML inválido: {e}")
+    except (OSError, UnicodeDecodeError) as e:
+        res.error(ruta.name, f"no se pudo leer: {e.__class__.__name__}")
+    return None
+
+
+def _secciones(datos: dict, nombre: str, minimo: int, res: Resultado, donde: str) -> list:
+    valor = datos.get(nombre)
+    if valor is None:
+        res.error(donde, f"falta [[{nombre}]] (al menos {minimo})")
+        return []
+    if not isinstance(valor, list) or not all(isinstance(x, dict) for x in valor):
+        res.error(donde, f"«{nombre}» debe escribirse como [[{nombre}]]")
+        return []
+    if len(valor) < minimo:
+        res.error(donde, f"falta [[{nombre}]] (al menos {minimo})")
+    return valor
+
+
+def _roles_validos(item: dict, donde: str, res: Resultado) -> None:
+    roles = item.get("roles")
+    if isinstance(roles, list):
+        if not roles:
+            res.error(donde, "«roles» no puede estar vacío")
+        for r in roles:
+            if r not in ROLES:
+                res.error(donde, f"rol desconocido «{r}» (válidos: {', '.join(ROLES)})")
+
+
+def _api_local(agente: dict, donde: str, res: Resultado) -> None:
+    api = agente.get("api")
+    if not isinstance(api, str):
+        return
+    try:
+        partes = urlsplit(api)
+        host = partes.hostname
+        partes.port  # noqa: B018  (lanza ValueError si el puerto es inválido)
+    except ValueError:
+        res.error(donde, "«api» no es una dirección válida")
+        return
+    if partes.scheme not in ("http", "https") or not host:
+        res.error(donde, "«api» debe ser una dirección http://host:puerto")
+    elif host not in ("127.0.0.1", "localhost", "::1") and agente.get("vpn") is not True:
+        res.error(donde, f"«api» apunta a {host}: solo se admite 127.0.0.1, salvo que el agente declare vpn = true (T7)")
+
+
+def validar_ficha(ruta: Path) -> Resultado:
+    res = Resultado()
+    datos = leer_toml(ruta, res)
+    if datos is None:
+        return res
+    n = ruta.name
+    buscar_claves(datos, n, res)
+
+    permitidas = {"proyecto", "maquina", "agente", "modelo", "avisos"}
+    for k in datos:
+        if k not in permitidas:
+            res.error(n, f"sección desconocida «{k}»")
+
+    proyecto = datos.get("proyecto")
+    if proyecto is None:
+        res.error(n, "falta [proyecto]")
+    else:
+        revisar_tabla(proyecto, ESQ_PROYECTO, f"{n} [proyecto]", res)
+
+    maquinas = _secciones(datos, "maquina", 1, res, n)
+    agentes = _secciones(datos, "agente", 1, res, n)
+    modelos = _secciones(datos, "modelo", 1, res, n)
+    for i, m in enumerate(maquinas, 1):
+        revisar_tabla(m, ESQ_MAQUINA, f"{n} [[maquina]] #{i}", res)
+    for i, a in enumerate(agentes, 1):
+        d = f"{n} [[agente]] #{i}"
+        revisar_tabla(a, ESQ_AGENTE, d, res)
+        _roles_validos(a, d, res)
+        _api_local(a, d, res)
+        if a.get("estado") == "activo" and a.get("herramienta") == "opencode":
+            for campo in ("api", "clave_api_archivo", "carpeta_trabajo"):
+                if campo not in a:
+                    res.error(d, f"un agente opencode activo necesita «{campo}»")
+    for i, m in enumerate(modelos, 1):
+        d = f"{n} [[modelo]] #{i}"
+        revisar_tabla(m, ESQ_MODELO, d, res)
+        _roles_validos(m, d, res)
+    avisos = datos.get("avisos")
+    if avisos is None:
+        res.error(n, "falta [avisos]")
+    else:
+        revisar_tabla(avisos, ESQ_AVISOS, f"{n} [avisos]", res)
+        if isinstance(avisos, dict) and avisos.get("canal") == "telegram" and "token_archivo" not in avisos:
+            res.error(f"{n} [avisos]", "con canal telegram hace falta «token_archivo» (ruta del archivo del token)")
+
+    # Referencias cruzadas
+    nombres_maq = _unicos(maquinas, "nombre", f"{n} [[maquina]]", res)
+    _unicos(agentes, "nombre", f"{n} [[agente]]", res)
+    _unicos(modelos, "id", f"{n} [[modelo]]", res)
+    if isinstance(proyecto, dict) and isinstance(proyecto.get("hogar_control"), str):
+        if proyecto["hogar_control"] not in nombres_maq:
+            res.error(f"{n} [proyecto]", f"hogar_control «{proyecto['hogar_control']}» no es una máquina de la ficha")
+    for i, a in enumerate(agentes, 1):
+        if isinstance(a.get("maquina"), str) and a["maquina"] not in nombres_maq:
+            res.error(f"{n} [[agente]] #{i}", f"la máquina «{a['maquina']}» no está en la ficha")
+    activos = [a for a in agentes if a.get("estado") == "activo"]
+    if agentes and not any(isinstance(a.get("roles"), list) and "worker" in a["roles"] for a in activos):
+        res.error(n, "ningún agente activo tiene el rol worker")
+    if modelos and not any(m.get("aprobado") is True and isinstance(m.get("roles"), list) and "worker" in m["roles"] for m in modelos):
+        res.error(n, "ningún modelo aprobado tiene el rol worker")
+    return res
+
+
+def _unicos(items: list, campo: str, donde: str, res: Resultado) -> set:
+    vistos: set = set()
+    for it in items:
+        v = it.get(campo)
+        if isinstance(v, str):
+            if v in vistos:
+                res.error(donde, f"«{campo}» repetido: {v}")
+            vistos.add(v)
+    return vistos
+
+
+def validar_reglas(ruta: Path) -> Resultado:
+    res = Resultado()
+    datos = leer_toml(ruta, res)
+    if datos is None:
+        return res
+    n = ruta.name
+    buscar_claves(datos, n, res)
+    esquemas = {
+        "tiempos": (ESQ_TIEMPOS, True),
+        "umbrales_aviso": (ESQ_UMBRALES, True),
+        "escalado": (ESQ_ESCALADO, True),
+        "cupo": (ESQ_CUPO, True),
+        "worker": (ESQ_WORKER, False),
+    }
+    for k in datos:
+        if k not in esquemas:
+            res.error(n, f"sección desconocida «{k}»")
+    for nombre, (esq, obligatoria) in esquemas.items():
+        if nombre in datos:
+            revisar_tabla(datos[nombre], esq, f"{n} [{nombre}]", res)
+        elif obligatoria:
+            res.error(n, f"falta [{nombre}]")
+
+    cupo = datos.get("cupo")
+    if isinstance(cupo, dict) and isinstance(cupo.get("frases"), list):
+        if not cupo["frases"] or any(not f.strip() for f in cupo["frases"] if isinstance(f, str)):
+            res.error(f"{n} [cupo]", "«frases» necesita al menos una frase y ninguna vacía")
+    worker = datos.get("worker")
+    if isinstance(worker, dict) and isinstance(worker.get("comandos_permitidos"), list):
+        for i, patron in enumerate(worker["comandos_permitidos"], 1):
+            d = f"{n} [worker] comandos_permitidos #{i}"
+            if not patron.strip() or patron.strip() == "*":
+                res.error(d, "el patrón no puede estar vacío ni ser «*» (permitiría cualquier comando)")
+            elif PROHIBIDO_EN_PATRON.search(patron):
+                res.error(d, "el patrón no puede tener ; & | < > ` $ ( ) { } \\ ni saltos de línea (podría dejar pasar comandos encadenados)")
+    return res
