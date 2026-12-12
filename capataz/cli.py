@@ -5,20 +5,26 @@ import argparse
 import sys
 from pathlib import Path
 
+from . import compuerta as _compuerta
+from . import repo as _repo
 from .comun import Resultado
 from .medir import ErrorMedicion, informe, leer_json_claude, medir
 from .ficha import validar_ficha, validar_reglas
-from .paquete import validar_lote
+from .paquete import leer_tarea, validar_lote
 
 AYUDA = """Uso:
   python3 -m capataz validar CARPETA_DEL_LOTE [--ficha F] [--reglas R] [--proyecto DIR]
   python3 -m capataz medir FRAGMENTO [--sesion ID]... [--json F] [--base DIR]
+  python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
 
 validar: sin opciones, busca ficha.toml y reglas.toml dos carpetas más arriba del lote
 (orquesta/lotes/L-004 -> orquesta/).
 medir: tokens ponderados de la última sesión de Claude Code cuya carpeta contenga FRAGMENTO
 (o de las sesiones dadas con --sesion, que se suman); --json compara con `claude -p`.
-Los dos solo leen archivos; no usan la red."""
+compuerta: las 8 reglas de integridad de pruebas entre dos versiones del repositorio REPO
+(--desde = punto de partida de la tarea, --hasta = lo que hizo el worker). Corre pytest con
+el intérprete --python (por defecto, el actual). Salida 0 aprobado, 1 rechazo o fallo.
+Ninguno usa la red."""
 
 
 class _Parser(argparse.ArgumentParser):
@@ -38,7 +44,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
-    p.add_argument("orden", choices=["validar", "medir"])
+    p.add_argument("orden", choices=["validar", "medir", "compuerta"])
     p.add_argument("objetivo")  # carpeta del lote (validar) o fragmento del proyecto (medir)
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -46,9 +52,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sesion", action="append")
     p.add_argument("--json", type=Path)
     p.add_argument("--base", type=Path)
+    p.add_argument("--desde")
+    p.add_argument("--hasta")
+    p.add_argument("--tarea", type=Path)
+    p.add_argument("--python")
+    p.add_argument("--tiempo", type=int, default=600)
     a = p.parse_args(argv)
     if a.orden == "medir":
         return _medir(a)
+    if a.orden == "compuerta":
+        if not a.desde or not a.hasta:
+            p.error("compuerta necesita --desde y --hasta")
+        return _compuerta_cmd(a)
     a.lote = Path(a.objetivo)
 
     orquesta = a.lote.resolve().parent.parent
@@ -74,3 +89,14 @@ def _medir(a) -> int:
     texto, ok = informe(m, reporte)
     print(texto)
     return 0 if ok else 1
+
+
+def _compuerta_cmd(a) -> int:
+    try:
+        tarea = leer_tarea(a.tarea) if a.tarea else None
+        v = _compuerta.evaluar(Path(a.objetivo), a.desde, a.hasta, tarea, a.python, a.tiempo)
+    except (_repo.ErrorGit, ValueError) as e:
+        print(f"ERROR  {e}")
+        return 1
+    print(_compuerta.informe(v))
+    return 0 if v.resultado == "aprobado" else 1
