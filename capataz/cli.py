@@ -10,17 +10,23 @@ from . import repo as _repo
 from .comun import Resultado
 from .medir import ErrorMedicion, informe, leer_json_claude, medir
 from .ficha import validar_ficha, validar_reglas
+from .opencode_api import ErrorApi, Limites, cliente_desde_ficha
 from .paquete import leer_tarea, validar_lote
+from .permisos import como_variable
 
 AYUDA = """Uso:
   python3 -m capataz validar CARPETA_DEL_LOTE [--ficha F] [--reglas R] [--proyecto DIR]
   python3 -m capataz medir FRAGMENTO [--sesion ID]... [--json F] [--base DIR]
+  python3 -m capataz permisos [REGLAS.toml]
+  python3 -m capataz opencode modelos|tarea --ficha F [--reglas R] [--modelo M] [--texto T] [--rol worker|revisor] [--total-s N] [--inactividad-s N]
   python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
 
 validar: sin opciones, busca ficha.toml y reglas.toml dos carpetas más arriba del lote
 (orquesta/lotes/L-004 -> orquesta/).
 medir: tokens ponderados de la última sesión de Claude Code cuya carpeta contenga FRAGMENTO
 (o de las sesiones dadas con --sesion, que se suman); --json compara con `claude -p`.
+permisos: imprime el valor de OPENCODE_PERMISSION para arrancar `opencode serve` (worker).
+opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
 compuerta: las 8 reglas de integridad de pruebas entre dos versiones del repositorio REPO
 (--desde = punto de partida de la tarea, --hasta = lo que hizo el worker). Corre pytest con
 el intérprete --python (por defecto, el actual). Salida 0 aprobado, 1 rechazo o fallo.
@@ -44,8 +50,8 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
-    p.add_argument("orden", choices=["validar", "medir", "compuerta"])
-    p.add_argument("objetivo")  # carpeta del lote (validar) o fragmento del proyecto (medir)
+    p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode"])
+    p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
     p.add_argument("--proyecto", type=Path)
@@ -57,7 +63,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tarea", type=Path)
     p.add_argument("--python")
     p.add_argument("--tiempo", type=int, default=600)
+    p.add_argument("--modelo")
+    p.add_argument("--texto")
+    p.add_argument("--rol", choices=["worker", "revisor"], default="worker")
+    p.add_argument("--total-s", type=float)
+    p.add_argument("--inactividad-s", type=float)
     a = p.parse_args(argv)
+    if a.orden == "permisos":
+        return _permisos(a)
+    if a.orden == "opencode":
+        return _opencode(a)
+    if a.objetivo is None:
+        p.error(f"{a.orden} necesita un argumento")
     if a.orden == "medir":
         return _medir(a)
     if a.orden == "compuerta":
@@ -100,3 +117,51 @@ def _compuerta_cmd(a) -> int:
         return 1
     print(_compuerta.informe(v))
     return 0 if v.resultado == "aprobado" else 1
+
+
+def _reglas(ruta: Path):
+    from .ficha import leer_toml, validar_reglas
+    res = validar_reglas(ruta)
+    if res.errores:
+        raise ValueError("las reglas tienen errores (corre `validar`): " + res.errores[0])
+    return leer_toml(ruta, Resultado())
+
+
+def _permisos(a) -> int:
+    try:
+        reglas = _reglas(Path(a.objetivo) if a.objetivo else Path("orquesta/reglas.toml"))
+        print(como_variable(reglas.get("worker", {}).get("comandos_permitidos", [])))
+    except ValueError as e:
+        print(f"ERROR  {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _opencode(a) -> int:
+    if a.objetivo not in ("modelos", "tarea") or not a.ficha:
+        print("Error de uso: opencode modelos|tarea --ficha F\n\n" + AYUDA, file=sys.stderr)
+        return 2
+    try:
+        cliente, agente = cliente_desde_ficha(a.ficha)
+        if a.objetivo == "modelos":
+            modelos = cliente.listar_modelos()
+            for m in modelos:
+                print(m + ("   (gratuito)" if "free" in m.lower() else ""))
+            print(f"\n{len(modelos)} modelos")
+            return 0
+        if not a.modelo or not a.texto:
+            print("Error de uso: opencode tarea necesita --modelo y --texto", file=sys.stderr)
+            return 2
+        reglas = _reglas(a.reglas or a.ficha.parent / "reglas.toml")
+        t = reglas["tiempos"]
+        lim = Limites(total_s=a.total_s or t[f"{a.rol}_max_min"] * 60,
+                      inactividad_s=a.inactividad_s or t["inactividad_max_min"] * 60)
+        r = cliente.correr_tarea(a.texto, a.modelo, lim, reglas["cupo"]["frases"], titulo=f"capataz-{a.rol}")
+    except (ErrorApi, ValueError) as e:
+        print(f"ERROR  {e}")
+        return 1
+    print(f"Estado: {r.estado}  ({r.segundos} s)" + (f"\nMotivo: {r.motivo}" if r.motivo else ""))
+    if r.quieta_tras_abort is not None:
+        print("Tras cancelar, la sesión " + ("quedó quieta" if r.quieta_tras_abort else "SIGUE ocupada"))
+    print("Respuesta: " + (r.texto[:400].replace("\n", " ") or "(sin texto)"))
+    return 1 if r.es_fallo else 0

@@ -1,0 +1,323 @@
+import json
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from capataz.cli import main
+from capataz.opencode_api import (ClienteOpenCode, ErrorApi, Limites, cliente_desde_ficha, modelos_de,
+                                  texto_asistente)
+from capataz.permisos import como_variable, construir_permiso
+
+CLAVE = "clave-de-prueba-123"
+CUPO = ["Free limit reached", "You've used today's free messages"]
+
+
+class Reloj:
+    """Tiempo falso: dormir() lo adelanta, así los relojes de 30 min no esperan de verdad."""
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def dormir(self, s):
+        self.t += s
+
+
+def msg(texto="", error=None, rol="assistant"):
+    info = {"role": rol}
+    if error:
+        info["error"] = error
+    return {"info": info, "parts": [{"type": "text", "text": texto}] if texto else []}
+
+
+class Falso:
+    """Servidor falso de OpenCode. `guion` decide qué ve el capataz según cuántas consultas van."""
+    def __init__(self, guion="responde"):
+        self.guion, self.consultas, self.abortos, self.pedidos = guion, 0, 0, []
+        self.sigue_ocupada_tras_abort = False
+        self.rechaza = False
+        falso = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _enviar(self, codigo, cuerpo):
+                datos = json.dumps(cuerpo).encode() if not isinstance(cuerpo, bytes) else cuerpo
+                self.send_response(codigo)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(datos)))
+                self.end_headers()
+                self.wfile.write(datos)
+
+            def _auth(self):
+                import base64
+                esperado = "Basic " + base64.b64encode(f"opencode:{CLAVE}".encode()).decode()
+                if self.headers.get("Authorization") != esperado:
+                    self._enviar(401, {"error": "no autorizado"})
+                    return False
+                return True
+
+            def do_GET(self):
+                if not self._auth():
+                    return
+                if self.path == "/config/providers":
+                    return self._enviar(200, {"providers": [{"id": "opencode", "models": {
+                        "deepseek-v4.1-flash-free": {}, "grande": {}}}]})
+                if self.path == "/session/status":
+                    falso.consultas += 1
+                    ocupada = falso.estado_ocupada()
+                    return self._enviar(200, {"s1": {"type": "busy"}} if ocupada else {})
+                if self.path == "/session/s1/message":
+                    return self._enviar(200, falso.mensajes())
+                self._enviar(404, {})
+
+            def do_POST(self):
+                if not self._auth():
+                    return
+                largo = int(self.headers.get("Content-Length") or 0)
+                cuerpo = self.rfile.read(largo)
+                falso.pedidos.append((self.path, cuerpo))
+                if self.path == "/session":
+                    return self._enviar(200, {"id": "s1"})
+                if self.path == "/session/s1/prompt_async":
+                    if falso.rechaza:
+                        return self._enviar(429, {"error": "You've used today's free messages"})
+                    return self._enviar(204, b"")
+                if self.path == "/session/s1/abort":
+                    falso.abortos += 1
+                    return self._enviar(200, True)
+                self._enviar(404, {})
+
+        self.servidor = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.servidor.server_address[1]}"
+        threading.Thread(target=self.servidor.serve_forever, daemon=True).start()
+
+    # Guiones
+    def estado_ocupada(self):
+        if self.abortos and not self.sigue_ocupada_tras_abort:
+            return False
+        if self.guion == "responde":
+            return self.consultas <= 3
+        return True  # cuelga, cupo, error: sigue ocupada
+
+    def mensajes(self):
+        if self.guion == "responde":
+            return [msg("hecho")] if self.consultas > 3 else [msg("")]
+        if self.guion == "cuelga":
+            return [msg("")]
+        if self.guion == "avanza":  # trabaja siempre y cambia siempre: solo corta el reloj total
+            return [msg("x" * self.consultas)]
+        if self.guion == "cupo":
+            return [msg("You've used today's free messages. They reset at 19:28")]
+        if self.guion == "error":
+            return [msg("", error={"name": "ApiError", "message": "boom"})]
+        return []
+
+    def cerrar(self):
+        self.servidor.shutdown()
+
+
+@pytest.fixture
+def falso():
+    f = Falso()
+    yield f
+    f.cerrar()
+
+
+def cliente(falso, reloj=None, clave=CLAVE):
+    r = reloj or Reloj()
+    return ClienteOpenCode(falso.url, clave, reloj=r, dormir=r.dormir), r
+
+
+def test_lista_modelos(falso):
+    c, _ = cliente(falso)
+    assert c.listar_modelos() == ["opencode/deepseek-v4.1-flash-free", "opencode/grande"]
+
+
+def test_clave_mala_y_servidor_caido(falso):
+    c, _ = cliente(falso, clave="otra")
+    with pytest.raises(ErrorApi, match="rechazó la clave"):
+        c.listar_modelos()
+    falso.cerrar()
+    c2, _ = cliente(falso)
+    with pytest.raises(ErrorApi, match="no se pudo hablar"):
+        c2.listar_modelos()
+
+
+def test_la_clave_no_aparece_en_repr_ni_en_errores(falso):
+    c, _ = cliente(falso, clave="otra-clave-secreta")
+    assert "otra-clave-secreta" not in repr(c)
+    with pytest.raises(ErrorApi) as e:
+        c.listar_modelos()
+    assert "otra-clave-secreta" not in str(e.value)
+
+
+def test_solo_acepta_direcciones_locales():
+    for url in ("http://0.0.0.0:4096", "http://192.168.1.34:4096", "http://opencode.ai"):
+        with pytest.raises(ErrorApi, match="solo se admite 127.0.0.1"):
+            ClienteOpenCode(url, "x")
+    assert ClienteOpenCode("http://192.168.1.34:4096", "x", vpn=True)
+    assert ClienteOpenCode("http://localhost:4096", "x")
+    with pytest.raises(ErrorApi, match="no es válida"):
+        ClienteOpenCode("sin-direccion", "x")
+
+
+def test_tarea_que_termina(falso):
+    c, _ = cliente(falso)
+    r = c.correr_tarea("haz algo", "opencode/deepseek-v4.1-flash-free", Limites(), CUPO)
+    assert r.estado == "terminada" and r.texto == "hecho" and not r.es_fallo and r.quieta_tras_abort is None
+    ruta, cuerpo = next(p for p in falso.pedidos if p[0].endswith("prompt_async"))
+    enviado = json.loads(cuerpo)
+    assert enviado["model"] == {"providerID": "opencode", "modelID": "deepseek-v4.1-flash-free"}
+    assert enviado["parts"][0]["text"] == "haz algo"
+
+
+def test_inactividad_cancela_y_cuenta_como_fallo(falso):
+    falso.guion = "cuelga"
+    c, _ = cliente(falso)
+    r = c.correr_tarea("x", "p/m", Limites(total_s=1800, inactividad_s=300), CUPO)
+    assert r.estado == "sin_actividad" and r.es_fallo and "permiso pendiente" in r.motivo
+    assert falso.abortos == 1 and r.quieta_tras_abort is True
+    assert 300 <= r.segundos < 330
+
+
+def test_reloj_total_cancela_aunque_haya_novedades(falso):
+    falso.guion = "avanza"
+    c, _ = cliente(falso)
+    r = c.correr_tarea("x", "p/m", Limites(total_s=60, inactividad_s=300), CUPO)
+    assert r.estado == "tiempo_agotado" and r.es_fallo and falso.abortos == 1 and 60 <= r.segundos < 70
+
+
+def test_abort_que_no_logra_detener_se_avisa(falso):
+    falso.guion = "cuelga"
+    falso.sigue_ocupada_tras_abort = True
+    c, _ = cliente(falso)
+    r = c.correr_tarea("x", "p/m", Limites(inactividad_s=30), CUPO)
+    assert r.quieta_tras_abort is False and "sigue ocupada tras cancelar" in r.motivo
+
+
+def test_limite_de_cupo_no_es_fallo(falso):
+    falso.guion = "cupo"
+    c, _ = cliente(falso)
+    r = c.correr_tarea("x", "p/m", Limites(), CUPO)
+    assert r.estado == "limite_cupo" and not r.es_fallo and falso.abortos == 1
+
+
+def test_limite_de_cupo_al_enviar(falso):
+    falso.rechaza = True
+    c, _ = cliente(falso)
+    r = c.correr_tarea("x", "p/m", Limites(), CUPO)
+    assert r.estado == "limite_cupo" and not r.es_fallo
+
+
+def test_error_del_modelo_es_fallo(falso):
+    falso.guion = "error"
+    c, _ = cliente(falso)
+    r = c.correr_tarea("x", "p/m", Limites(), CUPO)
+    assert r.estado == "error" and r.es_fallo and "boom" in r.motivo
+
+
+def test_respuestas_raras_no_dan_por_buena_la_tarea(falso):
+    falso.guion = "otro"  # mensajes vacíos y estado ocupado
+    c, _ = cliente(falso)
+    r = c.correr_tarea("x", "p/m", Limites(inactividad_s=60), CUPO)
+    assert r.estado == "sin_actividad"
+
+
+def test_ayudas_de_lectura():
+    assert modelos_de({"all": [{"id": "a", "models": [{"id": "m"}]}]}) == ["a/m"]
+    assert modelos_de("basura") == []
+    assert texto_asistente("no es json") == "" and texto_asistente(json.dumps([msg("hola", rol="user")])) == ""
+
+
+# --- permisos ---------------------------------------------------------------
+def test_permisos_niegan_todo_salvo_lo_permitido():
+    p = construir_permiso(["python -m pytest*"])
+    assert p["edit"] == "allow" and p["webfetch"] == "deny" and p["external_directory"] == "deny"
+    assert list(p["bash"].items()) == [("*", "deny"), ("python -m pytest*", "allow")]
+    assert "ask" not in como_variable(["python -m pytest*"])
+    assert "\n" not in como_variable([])
+
+
+@pytest.mark.parametrize("malo", ["*", "", "pytest; ls", "pytest && ls", "ls | wc", "echo `id`", "echo $(id)", "a > b"])
+def test_permisos_rechazan_patrones_peligrosos(malo):
+    with pytest.raises(ValueError):
+        construir_permiso([malo])
+
+
+# --- desde la ficha y por la línea de comandos --------------------------------
+@pytest.fixture
+def entorno(orquesta, falso, tmp_path):
+    clave = tmp_path / "clave"
+    clave.write_text(CLAVE + "\n", encoding="utf-8")
+    os.chmod(clave, 0o600)
+    ficha = orquesta / "ficha.toml"
+    t = ficha.read_text(encoding="utf-8")
+    t = t.replace("http://127.0.0.1:4096", falso.url).replace("~/.config/capataz/opencode_clave", str(clave))
+    ficha.write_text(t, encoding="utf-8")
+    return ficha, clave
+
+
+def test_cliente_desde_ficha(entorno):
+    ficha, _ = entorno
+    c, agente = cliente_desde_ficha(ficha)
+    assert agente["nombre"] == "pi-opencode" and "opencode/deepseek-v4.1-flash-free" in c.listar_modelos()
+    with pytest.raises(ErrorApi, match="no hay un agente"):
+        cliente_desde_ficha(ficha, "otro")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="permisos de archivo solo en Linux")
+def test_clave_con_permisos_abiertos_se_rechaza(entorno):
+    ficha, clave = entorno
+    os.chmod(clave, 0o644)
+    with pytest.raises(ErrorApi, match="permisos 600"):
+        cliente_desde_ficha(ficha)
+
+
+def test_archivo_de_clave_inexistente(entorno):
+    ficha, clave = entorno
+    clave.unlink()
+    with pytest.raises(ErrorApi, match="no se pudo leer"):
+        cliente_desde_ficha(ficha)
+
+
+def test_ficha_con_errores_se_rechaza(orquesta):
+    f = orquesta / "ficha.toml"
+    f.write_text(f.read_text(encoding="utf-8").replace('etapa = "mvp"', 'etapa = "x"'), encoding="utf-8")
+    with pytest.raises(ErrorApi, match="la ficha tiene errores"):
+        cliente_desde_ficha(f)
+
+
+def test_cli_permisos(orquesta, capsys):
+    assert main(["permisos", str(orquesta / "reglas.toml")]) == 0
+    salida = capsys.readouterr().out.strip()
+    assert json.loads(salida)["bash"]["python -m pytest*"] == "allow"
+
+
+def test_cli_permisos_con_reglas_malas(orquesta, capsys):
+    r = orquesta / "reglas.toml"
+    r.write_text(r.read_text(encoding="utf-8").replace("python -m pytest*", "pytest; ls"), encoding="utf-8")
+    assert main(["permisos", str(r)]) == 1
+
+
+def test_cli_modelos_y_tarea(entorno, capsys):
+    ficha, _ = entorno
+    assert main(["opencode", "modelos", "--ficha", str(ficha)]) == 0
+    assert "deepseek-v4.1-flash-free   (gratuito)" in capsys.readouterr().out
+    # La tarea usa el reloj real: el guion "responde" termina tras unos sondeos de 3 s.
+    assert main(["opencode", "tarea", "--ficha", str(ficha), "--modelo", "opencode/grande", "--texto", "hola"]) == 0
+    assert "Estado: terminada" in capsys.readouterr().out
+
+
+def test_cli_tarea_con_cupo_y_mal_uso(entorno, falso, capsys):
+    ficha, _ = entorno
+    falso.guion = "cupo"
+    assert main(["opencode", "tarea", "--ficha", str(ficha), "--modelo", "a/b", "--texto", "x"]) == 0
+    assert "limite_cupo" in capsys.readouterr().out
+    assert main(["opencode", "tarea", "--ficha", str(ficha)]) == 2
+    assert main(["opencode", "otra", "--ficha", str(ficha)]) == 2
+    assert main(["opencode", "modelos"]) == 2
