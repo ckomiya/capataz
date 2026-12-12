@@ -23,3 +23,12 @@ def construir_permiso(comandos_permitidos: list[str]) -> dict:
 def como_variable(comandos_permitidos: list[str]) -> str:
     """Valor para OPENCODE_PERMISSION, en una sola línea."""
     return json.dumps(construir_permiso(comandos_permitidos), separators=(",", ":"), ensure_ascii=False)
+
+
+def permiso_revisor() -> dict:
+    """El revisor solo lee lo que se le manda en el pedido: no edita, no ejecuta, no sale de su carpeta."""
+    return {"edit": "deny", "bash": "deny", "webfetch": "deny", "external_directory": "deny"}
+
+
+def revisor_como_variable() -> str:
+    return json.dumps(permiso_revisor(), separators=(",", ":"))

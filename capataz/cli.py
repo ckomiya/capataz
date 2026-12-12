@@ -12,12 +12,14 @@ from .medir import ErrorMedicion, informe, leer_json_claude, medir
 from .ficha import validar_ficha, validar_reglas
 from .opencode_api import ErrorApi, Limites, cliente_desde_ficha
 from .paquete import leer_tarea, validar_lote
-from .permisos import como_variable
+from .permisos import como_variable, revisor_como_variable
+from . import revisor as _revisor
 
 AYUDA = """Uso:
   python3 -m capataz validar CARPETA_DEL_LOTE [--ficha F] [--reglas R] [--proyecto DIR]
   python3 -m capataz medir FRAGMENTO [--sesion ID]... [--json F] [--base DIR]
-  python3 -m capataz permisos [REGLAS.toml]
+  python3 -m capataz permisos [REGLAS.toml] [--rol revisor]
+  python3 -m capataz revisar REPO --desde REF --hasta REF --tarea T.md --ficha F --modelo M [--reglas R] [--python PY] [--tiempo SEG]
   python3 -m capataz opencode modelos|tarea --ficha F [--reglas R] [--modelo M] [--texto T] [--rol worker|revisor] [--total-s N] [--inactividad-s N]
   python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
 
@@ -26,6 +28,7 @@ validar: sin opciones, busca ficha.toml y reglas.toml dos carpetas más arriba d
 medir: tokens ponderados de la última sesión de Claude Code cuya carpeta contenga FRAGMENTO
 (o de las sesiones dadas con --sesion, que se suman); --json compara con `claude -p`.
 permisos: imprime el valor de OPENCODE_PERMISSION para arrancar `opencode serve` (worker).
+revisar: compuerta y, si pasa, un agente revisor responde APROBADO o ESCALAR (salida 0 solo si APROBADO).
 opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
 compuerta: las 8 reglas de integridad de pruebas entre dos versiones del repositorio REPO
 (--desde = punto de partida de la tarea, --hasta = lo que hizo el worker). Corre pytest con
@@ -50,7 +53,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
-    p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode"])
+    p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -75,6 +78,10 @@ def main(argv: list[str] | None = None) -> int:
         return _opencode(a)
     if a.objetivo is None:
         p.error(f"{a.orden} necesita un argumento")
+    if a.orden == "revisar":
+        if not (a.desde and a.hasta and a.tarea and a.ficha and a.modelo):
+            p.error("revisar necesita --desde, --hasta, --tarea, --ficha y --modelo")
+        return _revisar_cmd(a)
     if a.orden == "medir":
         return _medir(a)
     if a.orden == "compuerta":
@@ -119,6 +126,25 @@ def _compuerta_cmd(a) -> int:
     return 0 if v.resultado == "aprobado" else 1
 
 
+def _revisar_cmd(a) -> int:
+    try:
+        cliente, _ = cliente_desde_ficha(a.ficha)
+        reglas = _reglas(a.reglas or a.ficha.parent / "reglas.toml")
+        t = reglas["tiempos"]
+        lim = Limites(total_s=a.total_s or t["revisor_max_min"] * 60,
+                      inactividad_s=a.inactividad_s or t["inactividad_max_min"] * 60)
+        r = _revisor.revisar(cliente, a.modelo, Path(a.objetivo), a.desde, a.hasta, a.tarea, a.python, a.tiempo,
+                             lim, reglas["cupo"]["frases"])
+    except (ErrorApi, _repo.ErrorGit, ValueError) as e:
+        print(f"ERROR  {e}")
+        return 1
+    print(r.compuerta)
+    print(f"\nRevisión: {r.decision}" + (f"  ({r.segundos} s)" if r.estado_tarea else ""))
+    if r.motivo:
+        print(f"Motivo: {r.motivo}")
+    return 0 if r.decision == "aprobado" else 1
+
+
 def _reglas(ruta: Path):
     from .ficha import leer_toml, validar_reglas
     res = validar_reglas(ruta)
@@ -128,6 +154,9 @@ def _reglas(ruta: Path):
 
 
 def _permisos(a) -> int:
+    if a.rol == "revisor":
+        print(revisor_como_variable())
+        return 0
     try:
         reglas = _reglas(Path(a.objetivo) if a.objetivo else Path("orquesta/reglas.toml"))
         print(como_variable(reglas.get("worker", {}).get("comandos_permitidos", [])))

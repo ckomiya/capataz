@@ -4,7 +4,7 @@ Programa de control sin IA para repartir un lote de tareas entre agentes OpenCod
 
 ## Estado
 
-Pasos 1 a 4a de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), medición de la cuota de Claude Code (`medir`) compuerta de integridad de pruebas (`compuerta`) y, en el paso 4a, el cliente de OpenCode (`opencode`, `permisos`). Todavía no habla con OpenCode, Claude ni GitHub.
+Pasos 1 a 4b de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), medición de la cuota de Claude Code (`medir`) compuerta de integridad de pruebas (`compuerta`) el cliente de OpenCode (`opencode`, `permisos`) y, en el paso 4b, el revisor (`revisar`). Todavía no habla con OpenCode, Claude ni GitHub.
 
 ## Uso
 
@@ -41,6 +41,16 @@ python3 -m capataz opencode tarea --ficha orquesta/ficha.toml --modelo PROVEEDOR
 ```
 
 Habla solo con `opencode serve` en 127.0.0.1, con la clave que dice la ficha (archivo 600; nunca se imprime). Cada tarea tiene dos relojes (total e inactividad); si se agotan, cancela con `abort` y cuenta un fallo con su motivo. Un límite de cupo no cuenta como fallo. Probado contra un servidor falso; el comportamiento real se valida en la Pi.
+
+### Revisor (paso 4b)
+
+```
+python3 -m capataz permisos --rol revisor                 # OPENCODE_PERMISSION del servidor del revisor (solo lectura)
+python3 -m capataz revisar REPO --desde REF --hasta REF --tarea T.md --ficha F --modelo M [--python PY]
+python3 scripts/bateria_revisor.py REPO MAPA.csv --ficha F --modelo M [--python PY]
+```
+
+Corre la compuerta; si aprueba, manda al revisor el diff, la salida real de pytest, los criterios de la tarea y el informe de la compuerta. Debe terminar con `VEREDICTO: APROBADO` o `VEREDICTO: ESCALAR: motivo`. Todo lo dudoso (sin línea de veredicto, tiempo agotado, error, diff de más de 60 000 caracteres, «aprobado con reparos») cuenta como ESCALAR; un límite de cupo pausa. Salida 0 solo si APROBADO. El revisor debe correr en su propio `opencode serve` con `permisos --rol revisor`, porque el servidor del worker permite editar. La batería guarda lo que contestó en un JSON y no abre la clave de respuestas. Probado con un cliente falso; el comportamiento real se valida en la Pi.
 
 ## Ejemplos
 
