@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .comun import Resultado, normalizar
@@ -169,3 +170,24 @@ def validar_lote(carpeta: Path, proyecto: Path | None = None) -> Resultado:
                 if not ruta.exists() and not ruta.parent.is_dir():
                     res.aviso(f"{t}.md", f"«{a}» no existe y su carpeta tampoco")
     return res
+
+
+@dataclass
+class Tarea:
+    """Lo que la compuerta necesita de la cabecera de una tarea."""
+    archivos: list[str] = field(default_factory=list)
+    pruebas_nuevas_minimas: int = 0
+    pueden_cambiar: list[str] = field(default_factory=list)
+
+
+def leer_tarea(ruta: Path) -> Tarea:
+    res = Resultado()
+    lineas = _leer(ruta, res)
+    if lineas is None:
+        raise ValueError(res.errores[0])
+    campos, _ = _cabecera_y_secciones(lineas)
+    minimas = campos.get("pruebas nuevas minimas", "0")
+    cambiar = campos.get("pruebas existentes que puede cambiar", "")
+    return Tarea(archivos=_lista(campos.get("archivos", "")),
+                 pruebas_nuevas_minimas=int(minimas) if minimas.isdigit() else 0,
+                 pueden_cambiar=[] if normalizar(cambiar) in ("", "ninguna") else _lista(cambiar))

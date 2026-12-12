@@ -4,7 +4,7 @@ Programa de control sin IA para repartir un lote de tareas entre agentes OpenCod
 
 ## Estado
 
-Pasos 1 y 2 de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), y medición de la cuota de Claude Code (`medir`). Todavía no habla con OpenCode, Claude ni GitHub.
+Pasos 1 a 3 de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), medición de la cuota de Claude Code (`medir`) y compuerta de integridad de pruebas (`compuerta`). Todavía no habla con OpenCode, Claude ni GitHub.
 
 ## Uso
 
@@ -23,6 +23,14 @@ python -m capataz medir gastos-exp                 # última sesión de ese proy
 python -m capataz medir gastos-exp --sesion ID1 --sesion ID2   # suma varias sesiones
 python -m capataz medir paso0-v2 --json salida.json            # compara con claude -p (<= 5 %)
 ```
+
+### Compuerta de integridad de pruebas
+
+```
+python -m capataz compuerta RUTA_REPO --desde REF_INICIO --hasta REF_WORKER [--tarea T1.md] [--python PY]
+```
+
+Compara lo que hizo el worker con el punto de partida de la tarea y aplica 8 reglas (no borrar ni cambiar pruebas existentes, sin skip/xfail, sin tocar la configuración, pruebas que no bajan, suite verde). `--python` es el intérprete con pytest. Ojo: la regla 7 ejecuta código del worker (entorno limpio y carpeta de inicio temporal, sin aislamiento del usuario). No detecta defectos dentro de las pruebas nuevas del propio worker.
 
 ## Ejemplos
 
