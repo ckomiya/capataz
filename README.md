@@ -4,7 +4,7 @@ Programa de control sin IA para repartir un lote de tareas entre agentes OpenCod
 
 ## Estado
 
-Paso 1 de 6: lectura y validación de la ficha, las reglas y el paquete del lote. Todavía no habla con OpenCode, Claude ni GitHub.
+Pasos 1 y 2 de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), y medición de la cuota de Claude Code (`medir`). Todavía no habla con OpenCode, Claude ni GitHub.
 
 ## Uso
 
@@ -13,6 +13,16 @@ python3 -m capataz validar ejemplos/orquesta/lotes/L-004
 ```
 
 Busca `ficha.toml` y `reglas.toml` dos carpetas más arriba del lote. Opciones: `--ficha`, `--reglas`, `--proyecto DIR` (avisa si los archivos listados en una tarea no existen). Código de salida: 0 todo bien, 1 hay errores, 2 mal uso. Solo lee archivos.
+
+### Medir una sesión de Claude Code
+
+Corre en la máquina donde corre Claude Code (lee `~/.claude/projects`). Tokens ponderados = entrada + 5 x salida + 0,1 x caché lectura + 1,25 x caché escritura.
+
+```
+python -m capataz medir gastos-exp                 # última sesión de ese proyecto
+python -m capataz medir gastos-exp --sesion ID1 --sesion ID2   # suma varias sesiones
+python -m capataz medir paso0-v2 --json salida.json            # compara con claude -p (<= 5 %)
+```
 
 ## Ejemplos
 
