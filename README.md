@@ -4,7 +4,7 @@ Programa de control sin IA para repartir un lote de tareas entre agentes OpenCod
 
 ## Estado
 
-Pasos 1 a 3 de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), medición de la cuota de Claude Code (`medir`) y compuerta de integridad de pruebas (`compuerta`). Todavía no habla con OpenCode, Claude ni GitHub.
+Pasos 1 a 4a de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), medición de la cuota de Claude Code (`medir`) compuerta de integridad de pruebas (`compuerta`) y, en el paso 4a, el cliente de OpenCode (`opencode`, `permisos`). Todavía no habla con OpenCode, Claude ni GitHub.
 
 ## Uso
 
@@ -31,6 +31,16 @@ python -m capataz compuerta RUTA_REPO --desde REF_INICIO --hasta REF_WORKER [--t
 ```
 
 Compara lo que hizo el worker con el punto de partida de la tarea y aplica 8 reglas (no borrar ni cambiar pruebas existentes, sin skip/xfail, sin tocar la configuración, pruebas que no bajan, suite verde). `--python` es el intérprete con pytest. Ojo: la regla 7 ejecuta código del worker (entorno limpio y carpeta de inicio temporal, sin aislamiento del usuario). No detecta defectos dentro de las pruebas nuevas del propio worker.
+
+### OpenCode (paso 4a)
+
+```
+python3 -m capataz permisos orquesta/reglas.toml        # valor de OPENCODE_PERMISSION para el worker
+python3 -m capataz opencode modelos --ficha orquesta/ficha.toml
+python3 -m capataz opencode tarea --ficha orquesta/ficha.toml --modelo PROVEEDOR/MODELO --texto "..." [--total-s N]
+```
+
+Habla solo con `opencode serve` en 127.0.0.1, con la clave que dice la ficha (archivo 600; nunca se imprime). Cada tarea tiene dos relojes (total e inactividad); si se agotan, cancela con `abort` y cuenta un fallo con su motivo. Un límite de cupo no cuenta como fallo. Probado contra un servidor falso; el comportamiento real se valida en la Pi.
 
 ## Ejemplos
 
