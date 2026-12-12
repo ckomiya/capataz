@@ -191,3 +191,13 @@ def leer_tarea(ruta: Path) -> Tarea:
     return Tarea(archivos=_lista(campos.get("archivos", "")),
                  pruebas_nuevas_minimas=int(minimas) if minimas.isdigit() else 0,
                  pueden_cambiar=[] if normalizar(cambiar) in ("", "ninguna") else _lista(cambiar))
+
+
+def leer_secciones(ruta: Path) -> dict[str, str]:
+    """Texto de cada sección «## …» de una tarea (Objetivo, Criterios de aceptación, …), para el revisor."""
+    res = Resultado()
+    lineas = _leer(ruta, res)
+    if lineas is None:
+        raise ValueError(res.errores[0])
+    _, secciones = _cabecera_y_secciones(lineas)
+    return {k: "\n".join(v).strip() for k, v in secciones.items()}
