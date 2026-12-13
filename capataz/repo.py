@@ -1,6 +1,6 @@
-"""Lo que la compuerta necesita de git: solo lectura y una copia temporal. Sin shell, sin red.
+"""Lo que el capataz necesita de git: leer, sacar copias y (paso 5) crear commits y ramas locales.
 
-Subir a GitHub (commit y push) llega en el paso 5.
+Sin shell y sin red. Subir a GitHub llega en el paso 6.
 """
 from __future__ import annotations
 
@@ -26,9 +26,9 @@ def _entorno_limpio(extra: dict | None = None) -> dict:
     return base
 
 
-def git(repo: Path, *args: str, binario: bool = False):
+def git(repo: Path, *args: str, binario: bool = False, env: dict | None = None):
     r = subprocess.run(["git", "-C", str(repo), "-c", "core.quotepath=off", *args],
-                       capture_output=True, env=_entorno_limpio(), check=False)
+                       capture_output=True, env=_entorno_limpio(env), check=False)
     if r.returncode != 0:
         raise ErrorGit(f"git {' '.join(args[:2])} falló: {r.stderr.decode('utf-8', 'replace').strip()}")
     return r.stdout if binario else r.stdout.decode("utf-8", "replace")
@@ -65,6 +65,45 @@ def lineas_agregadas(repo: Path, base: str, cabeza: str) -> list[tuple[str, str]
         elif linea.startswith("+") and not linea.startswith("+++"):
             res.append((ruta, linea[1:]))
     return res
+
+
+def extraer(repo: Path, ref: str, destino: Path) -> None:
+    """Saca una versión (sin .git) en una carpeta que ya existe."""
+    commit = resolver(repo, ref)
+    datos = git(repo, "archive", "--format=tar", commit, binario=True)
+    try:
+        with tarfile.open(fileobj=io.BytesIO(datos)) as tar:
+            tar.extractall(destino, filter="data")
+    except (tarfile.TarError, OSError) as e:
+        raise ErrorGit(f"no se pudo extraer {ref}: {e.__class__.__name__}")
+
+
+def mover_rama(repo: Path, rama: str, ref: str) -> str:
+    """Hace que la rama local apunte a ref (la crea si no existe). Devuelve el commit."""
+    if rama.startswith("-") or " " in rama:
+        raise ErrorGit(f"nombre de rama no válido: {rama}")
+    commit = resolver(repo, ref)
+    git(repo, "update-ref", f"refs/heads/{rama}", commit)
+    return commit
+
+
+def commit_desde_carpeta(repo: Path, base: str, carpeta: Path, rama: str, mensaje: str,
+                         autor: str = "capataz", correo: str = "capataz@localhost") -> str:
+    """Commit hijo de `base` cuyo contenido es exactamente `carpeta`; deja `rama` apuntando a él.
+
+    No toca la carpeta de trabajo del repositorio: usa un índice temporal. No corre hooks.
+    """
+    commit_base = resolver(repo, base)
+    with tempfile.TemporaryDirectory(prefix="capataz-idx-") as d:
+        env = {"GIT_INDEX_FILE": str(Path(d) / "indice"), "GIT_WORK_TREE": str(carpeta),
+               "GIT_AUTHOR_NAME": autor, "GIT_AUTHOR_EMAIL": correo,
+               "GIT_COMMITTER_NAME": autor, "GIT_COMMITTER_EMAIL": correo}
+        git(repo, "read-tree", commit_base, env=env)
+        git(repo, "add", "-A", env=env)
+        arbol = git(repo, "write-tree", env=env).strip()
+        nuevo = git(repo, "commit-tree", arbol, "-p", commit_base, "-m", mensaje, env=env).strip()
+    mover_rama(repo, rama, nuevo)
+    return nuevo
 
 
 @contextmanager

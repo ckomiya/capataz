@@ -1,0 +1,138 @@
+"""Carpeta del worker (T4): una copia SIN .git de la versión de partida.
+
+El worker edita archivos ahí. El capataz nunca corre git dentro de esa carpeta (un .git manipulado
+podría ejecutar comandos): compara archivo por archivo contra la versión de partida y, si todo es
+aceptable, construye el commit desde una copia limpia. Enlaces simbólicos, archivos raros, archivos
+enormes y los de permisos de OpenCode se rechazan.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import stat
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+from . import repo as git
+
+IGNORAR_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", ".mypy_cache", ".ruff_cache", ".opencode"}
+IGNORAR_EXT = (".pyc", ".pyo")
+PROHIBIDOS = {"opencode.json", "opencode.jsonc"}  # permisos de OpenCode: el worker no los toca (V3b)
+MAX_BYTES = 1_000_000
+MAX_CAMBIOS = 200
+
+
+class ErrorTrabajo(Exception):
+    pass
+
+
+@dataclass
+class Cambios:
+    agregados: list[str] = field(default_factory=list)
+    modificados: list[str] = field(default_factory=list)
+    borrados: list[str] = field(default_factory=list)
+    rechazos: list[str] = field(default_factory=list)  # por qué no se acepta lo que hizo el worker
+
+    @property
+    def vacio(self) -> bool:
+        return not (self.agregados or self.modificados or self.borrados)
+
+    @property
+    def archivos(self) -> list[str]:
+        return sorted(self.agregados + self.modificados + self.borrados)
+
+
+def vaciar(carpeta: Path) -> None:
+    """Borra el contenido (no la carpeta). Un enlace se quita como enlace, sin seguirlo."""
+    carpeta.mkdir(parents=True, exist_ok=True)
+    for entrada in carpeta.iterdir():
+        if entrada.is_symlink() or entrada.is_file():
+            entrada.unlink()
+        else:
+            shutil.rmtree(entrada)
+
+
+def preparar(carpeta: Path, repo: Path, ref: str) -> None:
+    """Deja la carpeta del worker limpia, con la versión `ref` y sin .git."""
+    vaciar(carpeta)
+    git.extraer(repo, ref, carpeta)
+
+
+def _ignorado(partes: tuple[str, ...]) -> bool:
+    return any(p in IGNORAR_DIRS for p in partes[:-1]) or partes[-1].endswith(IGNORAR_EXT) or \
+        (partes[-1] in IGNORAR_DIRS)
+
+
+def _huellas(raiz: Path, rechazos: list[str] | None = None) -> dict[str, str]:
+    """{ruta relativa con /: sha256}. Anota en `rechazos` lo que no se admite."""
+    res: dict[str, str] = {}
+    for actual, dirs, archivos in os.walk(raiz, followlinks=False):
+        rel_dir = Path(actual).relative_to(raiz)
+        for d in list(dirs):
+            p = Path(actual) / d
+            if p.is_symlink():
+                dirs.remove(d)
+                if rechazos is not None:
+                    rechazos.append(f"enlace simbólico: {(rel_dir / d).as_posix()}")
+            elif d in IGNORAR_DIRS:
+                dirs.remove(d)
+        for a in archivos:
+            p = Path(actual) / a
+            rel = (rel_dir / a).as_posix()
+            partes = PurePosixPath(rel).parts
+            if _ignorado(partes):
+                continue
+            modo = p.lstat().st_mode
+            if stat.S_ISLNK(modo):
+                if rechazos is not None:
+                    rechazos.append(f"enlace simbólico: {rel}")
+                continue
+            if not stat.S_ISREG(modo):
+                if rechazos is not None:
+                    rechazos.append(f"archivo no regular: {rel}")
+                continue
+            if p.stat().st_size > MAX_BYTES:
+                if rechazos is not None:
+                    rechazos.append(f"archivo de más de {MAX_BYTES} bytes: {rel}")
+                continue
+            res[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return res
+
+
+def comparar(carpeta: Path, base: Path) -> Cambios:
+    """Qué cambió la carpeta del worker respecto de la copia limpia `base`."""
+    c = Cambios()
+    ahora = _huellas(carpeta, c.rechazos)
+    antes = _huellas(base)
+    for rel, h in ahora.items():
+        if rel not in antes:
+            c.agregados.append(rel)
+        elif antes[rel] != h:
+            c.modificados.append(rel)
+    c.borrados = [r for r in antes if r not in ahora]
+    for rel in c.archivos:
+        if PurePosixPath(rel).name in PROHIBIDOS:
+            c.rechazos.append(f"toca los permisos de OpenCode: {rel}")
+    if len(c.archivos) > MAX_CAMBIOS:
+        c.rechazos.append(f"cambia {len(c.archivos)} archivos (máximo {MAX_CAMBIOS})")
+    return c
+
+
+def confirmar(repo: Path, base_ref: str, carpeta: Path, rama: str, mensaje: str):
+    """Compara y, si no hay rechazos ni cambios vacíos, crea el commit en `rama`. Devuelve (Cambios, sha|None)."""
+    with tempfile.TemporaryDirectory(prefix="capataz-base-") as d:
+        limpia = Path(d)
+        git.extraer(repo, base_ref, limpia)
+        c = comparar(carpeta, limpia)
+        if c.rechazos or c.vacio:
+            return c, None
+        for rel in c.borrados:
+            (limpia / rel).unlink()
+        for rel in c.agregados + c.modificados:
+            destino = limpia / rel
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(carpeta / rel, destino)
+        sha = git.commit_desde_carpeta(repo, base_ref, limpia, rama, mensaje)
+    return c, sha

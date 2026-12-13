@@ -4,7 +4,7 @@ Programa de control sin IA para repartir un lote de tareas entre agentes OpenCod
 
 ## Estado
 
-Pasos 1 a 4b de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), medición de la cuota de Claude Code (`medir`) compuerta de integridad de pruebas (`compuerta`) el cliente de OpenCode (`opencode`, `permisos`) y, en el paso 4b, el revisor (`revisar`). Todavía no habla con OpenCode, Claude ni GitHub.
+Pasos 1 a 5 de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), medición de la cuota de Claude Code (`medir`) compuerta de integridad de pruebas (`compuerta`) el cliente de OpenCode (`opencode`, `permisos`) el revisor (`revisar`) y, en el paso 5, el director de lote (`lote`, `informe`). Todavía no habla con OpenCode, Claude ni GitHub.
 
 ## Uso
 
@@ -51,6 +51,18 @@ python3 scripts/bateria_revisor.py REPO MAPA.csv --ficha F --modelo M [--python 
 ```
 
 Corre la compuerta; si aprueba, manda al revisor el diff, la salida real de pytest, los criterios de la tarea y el informe de la compuerta. Debe terminar con `VEREDICTO: APROBADO` o `VEREDICTO: ESCALAR: motivo`. Todo lo dudoso (sin línea de veredicto, tiempo agotado, error, diff de más de 60 000 caracteres, «aprobado con reparos») cuenta como ESCALAR; un límite de cupo pausa. Una sesión colgada (sin novedades) se cancela y se repite en una sesión nueva, hasta 3 intentos; los demás errores no se repiten. Salida 0 solo si APROBADO. El revisor debe correr en su propio `opencode serve` con `permisos --rol revisor`, porque el servidor del worker permite editar. La batería guarda lo que contestó en un JSON y no abre la clave de respuestas. Probado con un cliente falso; el comportamiento real se valida en la Pi.
+
+### Director de lote (paso 5)
+
+```
+python3 -m capataz lote CARPETA_DEL_LOTE --repo R --trabajo W --pizarra P --ficha F \
+    --agente-worker N --agente-revisor N --modelo M --modelo-revisor M [--modelo-revisor RESPALDO] [--python PY] [--desde REF]
+python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
+```
+
+Corre las tareas una a una: carpeta del worker limpia (copia de la versión de partida **sin `.git`**), worker, cambios recogidos comparando archivos (nunca se corre git dentro de esa carpeta; enlaces simbólicos, archivos enormes y `opencode.json` se rechazan), commit en una rama temporal, compuerta y revisor. Si aprueba, la rama `lote-<id>` avanza; si no, el worker reintenta con el motivo y al llegar a `fallos_para_escalar` la tarea queda ESCALADA y las que dependen de ella, bloqueadas. Si el revisor se cuelga, se prueba con el siguiente `--modelo-revisor`. Un límite de cupo pausa el lote (salida 3).
+
+Cada paso se anota en `estado.json` y `registro.jsonl` de la pizarra antes de actuar. Si se corta, al relanzar el mismo comando un intento a medias se repite sin contarlo como fallo y una aprobación sin integrar se integra. `informe.md` y `plan.md` salen de esos archivos. Todavía no sube nada a GitHub (paso 6). Probado con clientes falsos; la aceptación real es correr un lote en la Pi con un apagón forzado.
 
 ## Ejemplos
 
