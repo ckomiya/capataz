@@ -55,7 +55,7 @@ def main():
             ruta = Path(d) / "tarea.md"
             ruta.write_text(tarea, encoding="utf-8")
             r = revisar(cliente, a.modelo, a.repo, f"{ref}~1", ref, ruta, a.python, 600, lim, reglas["cupo"]["frases"])
-        print(f"{rama}  tarea {fila['tarea']}  {r.decision}  {r.motivo[:100]}", flush=True)
+        print(f"{rama}  tarea {fila['tarea']}  {r.decision}  ({r.intentos} intento(s))  {r.motivo[:100]}", flush=True)
         if r.decision == "pausa_cupo":
             print("Cupo agotado: se detiene. Vuelve a correr cuando se reinicie; sigue donde quedó.")
             break
@@ -68,7 +68,7 @@ def main():
             continue
         seguidos = 0
         resultados.append({"rama": rama, "decision": r.decision, "motivo": r.motivo, "segundos": r.segundos,
-                           "estado": r.estado_tarea, "respuesta": r.respuesta})
+                           "estado": r.estado_tarea, "intentos": r.intentos, "respuesta": r.respuesta})
         a.salida.write_text(json.dumps(resultados, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n{len(resultados)} de 12 válidas -> {a.salida}")
 

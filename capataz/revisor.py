@@ -48,6 +48,7 @@ class Revision:
     estado_tarea: str = ""   # estado del agente: terminada, tiempo_agotado…
     segundos: float = 0.0
     respuesta: str = ""      # lo que contestó el revisor (para auditar)
+    intentos: int = 1        # cuántas veces se le pidió (se repite si se queda sin novedades)
 
 
 def leer_veredicto(texto: str):
@@ -80,7 +81,7 @@ def construir_pedido(secciones: dict[str, str], diff: str, salida_pruebas: str, 
 
 def revisar(cliente: ClienteOpenCode, modelo: str, repo: Path, base: str, cabeza: str, tarea_ruta: Path,
             python: str | None = None, tiempo_pruebas: int = 600, limites: Limites | None = None,
-            frases_cupo: list[str] | None = None) -> Revision:
+            frases_cupo: list[str] | None = None, intentos: int = 3) -> Revision:
     tarea = leer_tarea(tarea_ruta)
     v = _compuerta.evaluar(repo, base, cabeza, tarea, python, tiempo_pruebas)
     informe = _compuerta.informe(v)
@@ -92,10 +93,18 @@ def revisar(cliente: ClienteOpenCode, modelo: str, repo: Path, base: str, cabeza
         return Revision("escalar", f"el diff tiene {len(diff)} caracteres (máximo {MAX_DIFF}): no se puede revisar entero",
                         informe)
     pedido = construir_pedido(leer_secciones(tarea_ruta), diff, v.salida_pruebas, informe)
-    r = cliente.correr_tarea(pedido, modelo, limites, frases_cupo, titulo="capataz-revisor")
+    # El modelo gratuito se queda colgado a veces (visto en la Pi: sesiones paradas a mitad de una respuesta).
+    # Una sesión colgada se cancela (abort) y se pide de nuevo en una sesión nueva; el resto de fallos no se repite.
+    total = 0.0
+    for n in range(1, max(1, intentos) + 1):
+        r = cliente.correr_tarea(pedido, modelo, limites, frases_cupo, titulo="capataz-revisor")
+        total += r.segundos
+        if r.estado != "sin_actividad":
+            break
     if r.estado == "limite_cupo":
-        return Revision("pausa_cupo", r.motivo, informe, r.estado, r.segundos)
+        return Revision("pausa_cupo", r.motivo, informe, r.estado, total, intentos=n)
     if r.es_fallo:
-        return Revision("escalar", f"el revisor no terminó ({r.estado}): {r.motivo}", informe, r.estado, r.segundos)
+        return Revision("escalar", f"el revisor no terminó ({r.estado}, {n} intento(s)): {r.motivo}", informe,
+                        r.estado, total, intentos=n)
     decision, motivo = leer_veredicto(r.texto)
-    return Revision(decision, motivo, informe, r.estado, r.segundos, r.texto)
+    return Revision(decision, motivo, informe, r.estado, total, r.texto, n)
