@@ -14,6 +14,8 @@ from .opencode_api import ErrorApi, Limites, cliente_desde_ficha
 from .paquete import leer_tarea, validar_lote
 from .permisos import como_variable, revisor_como_variable
 from . import revisor as _revisor
+from . import informes as _informes
+from . import lote as _lote
 
 AYUDA = """Uso:
   python3 -m capataz validar CARPETA_DEL_LOTE [--ficha F] [--reglas R] [--proyecto DIR]
@@ -21,6 +23,9 @@ AYUDA = """Uso:
   python3 -m capataz permisos [REGLAS.toml] [--rol revisor]
   python3 -m capataz revisar REPO --desde REF --hasta REF --tarea T.md --ficha F --modelo M [--reglas R] [--python PY] [--tiempo SEG]
   python3 -m capataz opencode modelos|tarea --ficha F [--reglas R] [--modelo M] [--texto T] [--rol worker|revisor] [--total-s N] [--inactividad-s N]
+  python3 -m capataz lote CARPETA_DEL_LOTE --repo R --trabajo W --pizarra P --ficha F --agente-worker N --agente-revisor N
+                          --modelo M --modelo-revisor M [--modelo-revisor M2] [--reglas R] [--python PY] [--base REF]
+  python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
   python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
 
 validar: sin opciones, busca ficha.toml y reglas.toml dos carpetas más arriba del lote
@@ -28,6 +33,9 @@ validar: sin opciones, busca ficha.toml y reglas.toml dos carpetas más arriba d
 medir: tokens ponderados de la última sesión de Claude Code cuya carpeta contenga FRAGMENTO
 (o de las sesiones dadas con --sesion, que se suman); --json compara con `claude -p`.
 permisos: imprime el valor de OPENCODE_PERMISSION para arrancar `opencode serve` (worker).
+lote: corre el lote tarea por tarea (worker, compuerta, revisor) y anota todo en la pizarra; si se corta o se agota el
+cupo, al volver a correr sigue donde quedó. Salida 0 todo aprobado, 1 hay escaladas o bloqueadas, 3 pausado por cupo.
+informe: escribe plan.md e informe.md en la pizarra.
 revisar: compuerta y, si pasa, un agente revisor responde APROBADO o ESCALAR (salida 0 solo si APROBADO).
 opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
 compuerta: las 8 reglas de integridad de pruebas entre dos versiones del repositorio REPO
@@ -53,7 +61,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
-    p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar"])
+    p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -67,6 +75,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--python")
     p.add_argument("--tiempo", type=int, default=600)
     p.add_argument("--modelo")
+    p.add_argument("--modelo-revisor", action="append")
+    p.add_argument("--repo", type=Path)
+    p.add_argument("--trabajo", type=Path)
+    p.add_argument("--pizarra", type=Path)
+    p.add_argument("--agente-worker")
+    p.add_argument("--agente-revisor")
     p.add_argument("--texto")
     p.add_argument("--rol", choices=["worker", "revisor"], default="worker")
     p.add_argument("--total-s", type=float)
@@ -78,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
         return _opencode(a)
     if a.objetivo is None:
         p.error(f"{a.orden} necesita un argumento")
+    if a.orden in ("lote", "informe"):
+        return _lote_cmd(a, p)
     if a.orden == "revisar":
         if not (a.desde and a.hasta and a.tarea and a.ficha and a.modelo):
             p.error("revisar necesita --desde, --hasta, --tarea, --ficha y --modelo")
@@ -143,6 +159,51 @@ def _revisar_cmd(a) -> int:
     if r.motivo:
         print(f"Motivo: {r.motivo}")
     return 0 if r.decision == "aprobado" else 1
+
+
+def _lote_cmd(a, p) -> int:
+    from .paquete import leer_lote, validar_lote
+    if not a.pizarra:
+        p.error(f"{a.orden} necesita --pizarra")
+    carpeta = Path(a.objetivo)
+    try:
+        if a.orden == "informe":
+            id_lote, _, tareas = leer_lote(carpeta)
+            _informes.escribir(a.pizarra, id_lote, tareas)
+            print(f"Escritos plan.md e informe.md en {a.pizarra}")
+            return 0
+        faltan = [n for n in ("repo", "trabajo", "ficha", "agente_worker", "agente_revisor", "modelo")
+                  if not getattr(a, n)] + ([] if a.modelo_revisor else ["modelo_revisor"])
+        if faltan:
+            p.error("lote necesita " + ", ".join("--" + n.replace("_", "-") for n in faltan))
+        chequeo = validar_lote(carpeta)
+        if chequeo.errores:
+            print("ERROR  el lote tiene errores (corre `validar`): " + chequeo.errores[0])
+            return 1
+        reglas = _reglas(a.reglas or a.ficha.parent / "reglas.toml")
+        t = reglas["tiempos"]
+        worker, _ = cliente_desde_ficha(a.ficha, a.agente_worker)
+        revisor, _ = cliente_desde_ficha(a.ficha, a.agente_revisor)
+        id_lote, texto, tareas = leer_lote(carpeta)
+        cfg = _lote.Config(
+            repo=a.repo, trabajo=a.trabajo, worker=worker, revisor=revisor, modelo_worker=a.modelo,
+            modelos_revisor=a.modelo_revisor, python=a.python, base=a.desde or "HEAD",
+            fallos_para_escalar=reglas["escalado"]["fallos_para_escalar"], frases_cupo=reglas["cupo"]["frases"],
+            limites_worker=Limites(total_s=t["worker_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
+            limites_revisor=Limites(total_s=t["revisor_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
+            tiempo_pruebas=a.tiempo)
+        lote = _lote.Lote(cfg, id_lote, texto, tareas, _lote.Pizarra(a.pizarra))
+        resultado = lote.correr()
+        _informes.escribir(a.pizarra, id_lote, tareas)
+    except (ErrorApi, _repo.ErrorGit, ValueError, KeyError, OSError) as e:
+        print(f"ERROR  {e}")
+        return 1
+    estados = [x["estado"] for x in lote.p.estado["tareas"]]
+    print(f"Lote {id_lote}: {resultado}. " + ", ".join(f"{x}: {estados.count(x)}" for x in sorted(set(estados))))
+    print(f"Informe: {a.pizarra / 'informe.md'}")
+    if resultado == "pausado":
+        return 3
+    return 0 if all(x == "aprobada" for x in estados) else 1
 
 
 def _reglas(ruta: Path):
