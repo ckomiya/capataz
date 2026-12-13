@@ -1,0 +1,20 @@
+# orquesta/reglas.toml (la edita Chris)
+[tiempos]
+worker_max_min = 30
+revisor_max_min = 15
+inactividad_max_min = 5
+
+[umbrales_aviso]
+cuota_vs_claude_solo = 0.70
+minutos_chris = 30
+defectos_a_main = 1
+
+[escalado]
+fallos_para_escalar = 2
+
+[cupo]
+frases = ["Free limit reached", "You've used today's free messages"]
+
+[worker]
+# Patrones de bash que OpenCode deja pasar (se aplicarán en el paso 4).
+comandos_permitidos = ["python -m pytest*"]
