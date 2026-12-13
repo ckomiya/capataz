@@ -21,14 +21,14 @@ NUEVO = "def sumar3(a, b, c):\n    return a + b + c\n"
 
 
 class Cliente:
-    """Cliente de OpenCode falso: guarda el pedido y devuelve lo que se le diga."""
-    def __init__(self, texto="VEREDICTO: APROBADO", estado="terminada", motivo=""):
-        self.r = ResultadoTarea(estado, 3.0, motivo, "s1", texto)
+    """Cliente de OpenCode falso: guarda el pedido y devuelve lo que se le diga (o una lista de respuestas)."""
+    def __init__(self, texto="VEREDICTO: APROBADO", estado="terminada", motivo="", secuencia=None):
+        self.respuestas = secuencia or [ResultadoTarea(estado, 3.0, motivo, "s1", texto)]
         self.pedidos = []
 
     def correr_tarea(self, texto, modelo, limites=None, frases_cupo=None, titulo=""):
         self.pedidos.append((texto, modelo, titulo))
-        return self.r
+        return self.respuestas[min(len(self.pedidos), len(self.respuestas)) - 1]
 
 
 @pytest.fixture
@@ -103,6 +103,29 @@ def test_si_el_revisor_falla_se_escala(repo, tarea, estado):
     _cambio(repo)
     r = revisar(Cliente("", estado, "lento"), "opencode/m", repo, "base", "cabeza", tarea)
     assert r.decision == "escalar" and estado in r.motivo
+
+
+def test_un_cuelgue_se_repite_en_sesion_nueva(repo, tarea):
+    _cambio(repo)
+    c = Cliente(secuencia=[ResultadoTarea("sin_actividad", 120.0, "colgado", "s1"),
+                           ResultadoTarea("terminada", 40.0, "", "s2", "VEREDICTO: ESCALAR: borde")])
+    r = revisar(c, "opencode/m", repo, "base", "cabeza", tarea)
+    assert (r.decision, r.motivo, r.intentos, r.segundos) == ("escalar", "borde", 2, 160.0)
+    assert len(c.pedidos) == 2
+
+
+def test_cuelgues_repetidos_se_escalan_tras_los_intentos(repo, tarea):
+    _cambio(repo)
+    c = Cliente("", "sin_actividad", "colgado")
+    r = revisar(c, "opencode/m", repo, "base", "cabeza", tarea, intentos=3)
+    assert r.decision == "escalar" and r.intentos == 3 and len(c.pedidos) == 3 and "3 intento" in r.motivo
+
+
+def test_un_error_no_se_repite(repo, tarea):
+    _cambio(repo)
+    c = Cliente("", "error", "boom")
+    r = revisar(c, "opencode/m", repo, "base", "cabeza", tarea)
+    assert r.decision == "escalar" and r.intentos == 1 and len(c.pedidos) == 1
 
 
 def test_cupo_pausa_no_rechaza(repo, tarea):
