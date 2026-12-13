@@ -201,3 +201,38 @@ def leer_secciones(ruta: Path) -> dict[str, str]:
         raise ValueError(res.errores[0])
     _, secciones = _cabecera_y_secciones(lineas)
     return {k: "\n".join(v).strip() for k, v in secciones.items()}
+
+
+@dataclass
+class TareaLote:
+    id: str                  # «T1»
+    titulo: str
+    depende_de: list[str]
+    ruta: Path               # archivo T<n>.md
+    texto: str               # contenido completo, para el worker
+
+
+def leer_lote(carpeta: Path) -> tuple[str, str, list[TareaLote]]:
+    """(id del lote, texto de lote.md, tareas en orden de número). Se espera que `validar_lote` ya pasó."""
+    res = Resultado()
+    lineas = _leer(carpeta / "lote.md", res)
+    if lineas is None:
+        raise ValueError(res.errores[0])
+    m = re.match(r"^#\s+Lote\s+(\S+)", lineas[0]) if lineas else None
+    if not m:
+        raise ValueError("lote.md: la primera línea debe ser «# Lote <id>»")
+    tareas = []
+    archivos = sorted((p for p in carpeta.iterdir() if RE_TAREA.match(p.name)),
+                      key=lambda p: int(RE_TAREA.match(p.name).group(1)))
+    for ruta in archivos:
+        ls = _leer(ruta, res)
+        if ls is None:
+            raise ValueError(res.errores[0])
+        campos, _ = _cabecera_y_secciones(ls)
+        titulo = RE_TITULO.match(ls[0]).group(2) if ls and RE_TITULO.match(ls[0]) else ruta.stem
+        deps_txt = campos.get("depende de", "")
+        deps = [] if normalizar(deps_txt) in ("", "ninguna") else _lista(deps_txt)
+        tareas.append(TareaLote("T" + RE_TAREA.match(ruta.name).group(1), titulo, deps, ruta, "\n".join(ls)))
+    if not tareas:
+        raise ValueError("el lote no tiene tareas")
+    return m.group(1), "\n".join(lineas), tareas
