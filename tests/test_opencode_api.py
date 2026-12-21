@@ -39,6 +39,7 @@ class Falso:
         self.guion, self.consultas, self.abortos, self.pedidos = guion, 0, 0, []
         self.sigue_ocupada_tras_abort = False
         self.rechaza = False
+        self.version_dice = "1.19.6"
         falso = self
 
         class H(BaseHTTPRequestHandler):
@@ -67,6 +68,8 @@ class Falso:
                 if self.path == "/config/providers":
                     return self._enviar(200, {"providers": [{"id": "opencode", "models": {
                         "deepseek-v4.1-flash-free": {}, "grande": {}}}]})
+                if self.path == "/global/health" and falso.version_dice:
+                    return self._enviar(200, {"healthy": True, "version": falso.version_dice})
                 if self.path == "/session/status":
                     falso.consultas += 1
                     ocupada = falso.estado_ocupada()
@@ -321,3 +324,20 @@ def test_cli_tarea_con_cupo_y_mal_uso(entorno, falso, capsys):
     assert main(["opencode", "tarea", "--ficha", str(ficha)]) == 2
     assert main(["opencode", "otra", "--ficha", str(ficha)]) == 2
     assert main(["opencode", "modelos"]) == 2
+
+
+def test_la_sesion_se_avisa_antes_de_mandar_la_tarea(falso):
+    c, _ = cliente(falso)
+    vistos = []
+    falso.pedidos_antes = None
+    r = c.correr_tarea("haz algo", "opencode/deepseek-v4.1-flash-free",
+                       al_abrir=lambda sid: vistos.append((sid, [p for p, _ in falso.pedidos])))
+    assert r.estado == "terminada"
+    assert vistos == [("s1", ["/session"])]  # al avisar, aún no se había mandado el prompt
+
+
+def test_version_del_servidor(falso):
+    c, _ = cliente(falso)
+    assert c.version() == "1.19.6"
+    falso.version_dice = None
+    assert c.version() is None

@@ -120,7 +120,8 @@ class Lote:
         self.p.estado = {"lote": self.id, "rama": self.rama, "base": base, "pausa": None, "modelo_worker": 0,
                          "tareas": [{"id": t.id, "estado": PENDIENTE, "fallos": [], "commit": None,
                                      "revision": None, "segundos_worker": 0.0, "segundos_revisor": 0.0,
-                                     "intentos": 0, "modelo_worker": None} for t in self.tareas]}
+                                     "intentos": 0, "modelo_worker": None,
+                                     "sesion_worker": None} for t in self.tareas]}
         self.p.guardar()
         self.p.anotar("lote_iniciado", lote=self.id, base=base)
 
@@ -156,11 +157,26 @@ class Lote:
         self.p.guardar()
         self.p.anotar("intento_fallido", tarea=tarea.id, intento=len(t["fallos"]), motivo=motivo[:600])
 
-    def _pausar(self, tarea: TareaLote, t: dict, quien: str, motivo: str) -> str:
+    def _pausar(self, tarea: TareaLote, t: dict, quien: str, motivo: str, evento: str = "pausa_por_cupo") -> str:
         self.p.estado["pausa"] = {"tarea": tarea.id, "quien": quien, "motivo": motivo[:300]}
         self.p.guardar()
-        self.p.anotar("pausa_por_cupo", tarea=tarea.id, quien=quien)
+        self.p.anotar(evento, tarea=tarea.id, quien=quien)
         return "pausa"
+
+    def _cancelar_sesion_vieja(self, tarea: TareaLote, t: dict) -> bool:
+        """Tras un corte, la sesión del worker pudo quedar viva en OpenCode y seguir escribiendo en su carpeta.
+
+        La cancelamos y esperamos a que quede quieta ANTES de vaciar la carpeta. False = no se pudo confirmar.
+        """
+        sid = t.get("sesion_worker")
+        if not sid:
+            return True
+        quieta = self.cfg.worker.abortar(sid)
+        self.p.anotar("sesion_vieja_cancelada", tarea=tarea.id, sesion=sid, quieta=quieta)
+        if quieta:
+            t["sesion_worker"] = None
+            self.p.guardar()
+        return quieta
 
     def _tarea(self, tarea: TareaLote, t: dict) -> str:
         c = self.cfg
@@ -170,6 +186,9 @@ class Lote:
             rama_tmp = f"{self.rama}-{tarea.id}-{intento}"
             if t["estado"] == EN_CURSO:
                 self.p.anotar("intento_repetido_tras_corte", tarea=tarea.id, intento=intento)
+                if not self._cancelar_sesion_vieja(tarea, t):
+                    return self._pausar(tarea, t, "worker", "la sesión anterior del worker sigue ocupada o no se pudo "
+                                        "comprobar; no se toca su carpeta hasta que quede quieta", "pausa_sesion_vieja")
             modelo = self._modelo_worker()
             t["estado"], t["intentos"], t["modelo_worker"] = EN_CURSO, intento, modelo
             self.p.guardar()  # antes de actuar
@@ -177,8 +196,16 @@ class Lote:
 
             trabajo.preparar(c.trabajo, c.repo, base)
             motivo_prev = t["fallos"][-1] if t["fallos"] else ""
+            def guardar_sesion(sid, t=t, tarea=tarea):  # antes de mandar la tarea: si hay corte, se sabrá cuál cancelar
+                t["sesion_worker"] = sid
+                self.p.guardar()
+                self.p.anotar("sesion_worker", tarea=tarea.id, sesion=sid)
+
             r = c.worker.correr_tarea(prompt_worker(self.texto, tarea, intento, motivo_prev), modelo,
-                                      c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}")
+                                      c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}",
+                                      al_abrir=guardar_sesion)
+            if r.quieta_tras_abort is not False:
+                t["sesion_worker"] = None  # terminó, o se canceló y quedó quieta; si sigue ocupada se cancela al volver
             t["segundos_worker"] = round(t["segundos_worker"] + r.segundos, 1)
             self.p.anotar("worker_termino", tarea=tarea.id, estado=r.estado, segundos=r.segundos, modelo=modelo)
             if r.estado == "limite_cupo":

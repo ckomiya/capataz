@@ -58,6 +58,7 @@ Corre la compuerta; si aprueba, manda al revisor el diff, la salida real de pyte
 python3 -m capataz lote CARPETA_DEL_LOTE --repo R --trabajo W --pizarra P --ficha F \
     --agente-worker N --agente-revisor N --modelo M [--modelo-respaldo M2] --modelo-revisor M [--modelo-revisor RESPALDO] [--python PY] [--desde REF]
 python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
+python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
 ```
 
 Corre las tareas una a una: carpeta del worker limpia (copia de la versión de partida **sin `.git`**, con archivos 666 y carpetas 777 para que el worker, que es otro usuario, pueda editarlos; la carpeta padre limita quién entra y el servidor del worker corre con `umask 000` para que el capataz pueda borrar lo que él crea), worker, cambios recogidos comparando archivos (nunca se corre git dentro de esa carpeta; enlaces simbólicos, archivos enormes y `opencode.json` se rechazan), commit en una rama temporal, compuerta y revisor. Si aprueba, la rama `lote-<id>` avanza; si no, el worker reintenta con el motivo y al llegar a `fallos_para_escalar` la tarea queda ESCALADA y las que dependen de ella, bloqueadas. Si el revisor se cuelga, se prueba con el siguiente `--modelo-revisor`. Si el worker queda mudo (sin actividad) y hay `--modelo-respaldo` (aprobado para worker en la ficha y de otro grupo de cupo), la tarea vuelve a empezar desde cero con ese modelo sin contar como fallo, y el resto del lote sigue con él; el modelo usado queda anotado por tarea en la pizarra y en el informe. Un límite de cupo pausa el lote (salida 3).
@@ -80,3 +81,9 @@ python3 -m capataz validar ejemplos/orquesta/lotes/L-004 --ficha /tmp/ficha_toke
 ```
 python -m pytest -q
 ```
+
+### Comprobar los agentes antes de un lote (paso 6b)
+
+`comprobar` pregunta a cada `opencode serve` de la ficha (solo lectura, no manda tareas ni gasta cupo): si responde y acepta la clave, qué versión dice (se compara con `version_opencode`; solo avisa), si sus modelos aprobados están disponibles ahora (error si no queda ninguno para un rol) y que la carpeta de trabajo del worker se pueda escribir. Salida 0 sin errores, 1 si hay errores.
+
+Tras un corte (por ejemplo `kill -9`), `lote` cancela la sesión que el worker tenía abierta en OpenCode y espera a que quede quieta antes de vaciar su carpeta. Si no se puede confirmar, el lote queda pausado (salida 3) y no toca la carpeta.
