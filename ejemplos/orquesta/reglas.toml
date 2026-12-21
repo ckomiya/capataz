@@ -1,7 +1,7 @@
 # orquesta/reglas.toml (la edita Chris)
 [tiempos]
 worker_max_min = 30
-revisor_max_min = 15
+revisor_max_min = 20
 inactividad_max_min = 5
 
 [umbrales_aviso]
