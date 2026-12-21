@@ -116,3 +116,13 @@ def test_patrones_de_comando_peligrosos(orquesta):
         _cambiar(f, 'comandos_permitidos = ["python -m pytest*"]', f"comandos_permitidos = [{malo!r}]".replace("'", '"'))
         assert validar_reglas(f).errores, malo
         _cambiar(f, f"comandos_permitidos = [{malo!r}]".replace("'", '"'), 'comandos_permitidos = ["python -m pytest*"]')
+
+
+def test_usuario_de_pruebas_se_valida(orquesta):
+    f = orquesta / "reglas.toml"
+    texto = f.read_text(encoding="utf-8")
+    f.write_text(texto.rstrip("\n") + '\nusuario_pruebas = "worker"\n', encoding="utf-8") if "[worker]" in texto else \
+        f.write_text(texto + '\n[worker]\nusuario_pruebas = "worker"\n', encoding="utf-8")
+    assert validar_reglas(f).errores == []
+    f.write_text(f.read_text(encoding="utf-8").replace('"worker"\n', '"Worker; rm -rf /"\n'), encoding="utf-8")
+    assert any("usuario_pruebas" in e for e in validar_reglas(f).errores)

@@ -21,7 +21,7 @@ AYUDA = """Uso:
   python3 -m capataz validar CARPETA_DEL_LOTE [--ficha F] [--reglas R] [--proyecto DIR]
   python3 -m capataz medir FRAGMENTO [--sesion ID]... [--json F] [--base DIR]
   python3 -m capataz permisos [REGLAS.toml] [--rol revisor]
-  python3 -m capataz revisar REPO --desde REF --hasta REF --tarea T.md --ficha F --modelo M [--reglas R] [--python PY] [--tiempo SEG]
+  python3 -m capataz revisar REPO --desde REF --hasta REF --tarea T.md --ficha F --modelo M [--reglas R] [--python PY] [--tiempo SEG] [--usuario-pruebas U]
   python3 -m capataz opencode modelos|tarea --ficha F [--reglas R] [--modelo M] [--texto T] [--rol worker|revisor] [--total-s N] [--inactividad-s N]
   python3 -m capataz lote CARPETA_DEL_LOTE --repo R --trabajo W --pizarra P --ficha F --agente-worker N --agente-revisor N
                           --modelo M [--modelo-respaldo M2] --modelo-revisor M [--modelo-revisor M2] [--reglas R]
@@ -44,6 +44,8 @@ Salida 0 sin errores (los avisos no bloquean), 1 hay errores.
 informe: escribe plan.md e informe.md en la pizarra.
 revisar: compuerta y, si pasa, un agente revisor responde APROBADO o ESCALAR (salida 0 solo si APROBADO).
 opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
+--usuario-pruebas U (o [worker] usuario_pruebas en reglas.toml): las pruebas del worker corren como ese usuario del sistema,
+sin llaves, con `sudo -n -u U` (el intérprete de --python debe poder leerlo ese usuario). Sin esto corren como el usuario del capataz.
 compuerta: las 8 reglas de integridad de pruebas entre dos versiones del repositorio REPO
 (--desde = punto de partida de la tarea, --hasta = lo que hizo el worker). Corre pytest con
 el intérprete --python (por defecto, el actual). Salida 0 aprobado, 1 rechazo o fallo.
@@ -80,6 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tarea", type=Path)
     p.add_argument("--python")
     p.add_argument("--tiempo", type=int, default=600)
+    p.add_argument("--usuario-pruebas")
     p.add_argument("--modelo")
     p.add_argument("--modelo-revisor", action="append")
     p.add_argument("--modelo-respaldo", action="append", default=[])
@@ -143,7 +146,7 @@ def _medir(a) -> int:
 def _compuerta_cmd(a) -> int:
     try:
         tarea = leer_tarea(a.tarea) if a.tarea else None
-        v = _compuerta.evaluar(Path(a.objetivo), a.desde, a.hasta, tarea, a.python, a.tiempo)
+        v = _compuerta.evaluar(Path(a.objetivo), a.desde, a.hasta, tarea, a.python, a.tiempo, a.usuario_pruebas)
     except (_repo.ErrorGit, ValueError) as e:
         print(f"ERROR  {e}")
         return 1
@@ -158,8 +161,9 @@ def _revisar_cmd(a) -> int:
         t = reglas["tiempos"]
         lim = Limites(total_s=a.total_s or t["revisor_max_min"] * 60,
                       inactividad_s=a.inactividad_s or t["inactividad_max_min"] * 60)
+        usuario = a.usuario_pruebas or reglas.get("worker", {}).get("usuario_pruebas")
         r = _revisor.revisar(cliente, a.modelo, Path(a.objetivo), a.desde, a.hasta, a.tarea, a.python, a.tiempo,
-                             lim, reglas["cupo"]["frases"])
+                             lim, reglas["cupo"]["frases"], usuario_pruebas=usuario)
     except (ErrorApi, _repo.ErrorGit, ValueError) as e:
         print(f"ERROR  {e}")
         return 1
@@ -204,7 +208,7 @@ def _lote_cmd(a, p) -> int:
             fallos_para_escalar=reglas["escalado"]["fallos_para_escalar"], frases_cupo=reglas["cupo"]["frases"],
             limites_worker=Limites(total_s=t["worker_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
             limites_revisor=Limites(total_s=t["revisor_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
-            tiempo_pruebas=a.tiempo)
+            tiempo_pruebas=a.tiempo, usuario_pruebas=a.usuario_pruebas or reglas.get("worker", {}).get("usuario_pruebas"))
         lote = _lote.Lote(cfg, id_lote, texto, tareas, _lote.Pizarra(a.pizarra))
         resultado = lote.correr()
         _informes.escribir(a.pizarra, id_lote, tareas)

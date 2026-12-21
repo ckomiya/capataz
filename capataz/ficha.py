@@ -66,7 +66,7 @@ ESQ_UMBRALES = {
 }
 ESQ_ESCALADO = {"fallos_para_escalar": ("int", True, None, 1)}
 ESQ_CUPO = {"frases": ("lista", True, None, None)}
-ESQ_WORKER = {"comandos_permitidos": ("lista", False, None, None)}
+ESQ_WORKER = {"comandos_permitidos": ("lista", False, None, None), "usuario_pruebas": ("str", False, None, None)}
 
 # Un patrón de comando que contenga esto podría dejar pasar un segundo comando (V5b solo probó ; && $()).
 PROHIBIDO_EN_PATRON = re.compile(r"[;&|<>`$\n\r(){}\\]")
@@ -228,6 +228,9 @@ def validar_reglas(ruta: Path) -> Resultado:
         if not cupo["frases"] or any(not f.strip() for f in cupo["frases"] if isinstance(f, str)):
             res.error(f"{n} [cupo]", "«frases» necesita al menos una frase y ninguna vacía")
     worker = datos.get("worker")
+    if isinstance(worker, dict) and isinstance(worker.get("usuario_pruebas"), str):
+        if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", worker["usuario_pruebas"]):
+            res.error(f"{n} [worker] usuario_pruebas", "debe ser un nombre de usuario de Linux (minúsculas, números, _ y -)")
     if isinstance(worker, dict) and isinstance(worker.get("comandos_permitidos"), list):
         for i, patron in enumerate(worker["comandos_permitidos"], 1):
             d = f"{n} [worker] comandos_permitidos #{i}"

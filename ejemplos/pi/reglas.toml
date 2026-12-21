@@ -18,3 +18,5 @@ frases = ["Free limit reached", "You've used today's free messages"]
 [worker]
 # Patrones de bash que OpenCode deja pasar (se aplicarán en el paso 4).
 comandos_permitidos = ["python -m pytest*"]
+# Usuario del sistema, sin llaves, que corre las pruebas del codigo del worker (con sudo -n -u; ver README).
+usuario_pruebas = "worker"

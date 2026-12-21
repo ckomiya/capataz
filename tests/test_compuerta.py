@@ -202,3 +202,54 @@ def test_cli_compuerta_con_tarea(repo, tmp_path, capsys):
     _commit(repo, {"calc.py": CALC + "\n"}, "w")
     assert main(["compuerta", str(repo), "--desde", "base", "--hasta", "cabeza", "--tarea", str(ruta)]) == 1
     assert "se pedían al menos 3" in capsys.readouterr().out
+
+
+# --- pruebas como otro usuario (paso 6c) ------------------------------------------------------------
+@pytest.fixture
+def falso_sudo(tmp_path, monkeypatch):
+    """Un `sudo` de mentira que anota sus argumentos, el modo de la carpeta y corre el comando tras `--`."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    registro = tmp_path / "sudo.log"
+    guion = bin_ / "sudo"
+    guion.write_text(f"""#!/bin/sh
+printf "%s\\n" "$*" >> {registro}
+stat -c %a . >> {registro}
+while [ "$1" != "--" ]; do shift; done
+shift
+exec "$@"
+""", encoding="utf-8")
+    guion.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}:{__import__('os').environ['PATH']}")
+    return registro
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="sudo y permisos solo en Linux")
+def test_las_pruebas_corren_con_sudo_como_el_usuario_pedido(repo, falso_sudo):
+    _git(repo, "checkout", "-q", "-B", "cabeza", "base")
+    _commit(repo, {"tests/test_calc.py": PRUEBAS + "\n\ndef test_n():\n    assert sumar(-1, 1) == 0\n"}, "worker")
+    v = evaluar(repo, "base", "cabeza", Tarea(pruebas_nuevas_minimas=1), usuario="worker")
+    assert v.resultado == "aprobado", informe(v)
+    lineas = falso_sudo.read_text(encoding="utf-8").splitlines()
+    comandos, modos = lineas[0::2], lineas[1::2]
+    assert len(comandos) == 3  # dos conteos y la suite
+    assert all(c.startswith("-n -u worker -- ") and " -B -m pytest " in c for c in comandos)
+    assert set(modos) == {"777"}  # la carpeta queda abierta para el otro usuario
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="sudo solo en Linux")
+def test_sin_permiso_de_sudo_la_regla_7_dice_por_que(repo, tmp_path, monkeypatch):
+    bin_ = tmp_path / "bin2"
+    bin_.mkdir()
+    (bin_ / "sudo").write_text("#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n", encoding="utf-8")
+    (bin_ / "sudo").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}:{__import__('os').environ['PATH']}")
+    _git(repo, "checkout", "-q", "-B", "cabeza", "base")
+    _commit(repo, {"tests/test_calc.py": PRUEBAS + "\n\ndef test_n():\n    assert True\n"}, "worker")
+    v = evaluar(repo, "base", "cabeza", usuario="worker")
+    assert v.resultado != "aprobado" and "sudo no dejó correr" in informe(v) and "password" in informe(v)
+
+
+def test_sin_usuario_no_se_usa_sudo(repo, falso_sudo):
+    v = _cambio(repo, {"tests/test_calc.py": PRUEBAS + "\n\ndef test_n():\n    assert True\n"}, Tarea(pruebas_nuevas_minimas=1))
+    assert v.resultado == "aprobado" and not falso_sudo.exists()

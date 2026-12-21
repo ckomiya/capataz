@@ -10,5 +10,5 @@ python3 -m capataz lote ejemplos/orquesta/lotes/L-L2 \
   --agente-worker pi-worker --agente-revisor pi-revisor \
   --modelo opencode/subq-savant-1.4-free --modelo-respaldo opencode/deepseek-v4.1-flash-free \
   --modelo-revisor opencode/subq-savant-1.4-free --modelo-revisor opencode/deepseek-v4.1-flash-free \
-  --python ~/venv-bateria/bin/python --desde origin/base/L2
+  --python /srv/venv-worker/bin/python --desde origin/base/L2
 echo "capataz salio con codigo $? a las $(date +%H:%M)"
