@@ -24,7 +24,8 @@ AYUDA = """Uso:
   python3 -m capataz revisar REPO --desde REF --hasta REF --tarea T.md --ficha F --modelo M [--reglas R] [--python PY] [--tiempo SEG]
   python3 -m capataz opencode modelos|tarea --ficha F [--reglas R] [--modelo M] [--texto T] [--rol worker|revisor] [--total-s N] [--inactividad-s N]
   python3 -m capataz lote CARPETA_DEL_LOTE --repo R --trabajo W --pizarra P --ficha F --agente-worker N --agente-revisor N
-                          --modelo M --modelo-revisor M [--modelo-revisor M2] [--reglas R] [--python PY] [--base REF]
+                          --modelo M [--modelo-respaldo M2] --modelo-revisor M [--modelo-revisor M2] [--reglas R]
+                          [--python PY] [--base REF]
   python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
   python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
 
@@ -34,7 +35,8 @@ medir: tokens ponderados de la última sesión de Claude Code cuya carpeta conte
 (o de las sesiones dadas con --sesion, que se suman); --json compara con `claude -p`.
 permisos: imprime el valor de OPENCODE_PERMISSION para arrancar `opencode serve` (worker).
 lote: corre el lote tarea por tarea (worker, compuerta, revisor) y anota todo en la pizarra; si se corta o se agota el
-cupo, al volver a correr sigue donde quedó. Salida 0 todo aprobado, 1 hay escaladas o bloqueadas, 3 pausado por cupo.
+cupo, al volver a correr sigue donde quedó. Si el worker queda mudo (sin actividad) y hay --modelo-respaldo (aprobado
+en la ficha para worker y de otro grupo de cupo), la tarea vuelve a empezar con ese modelo y el resto del lote lo usa. Salida 0 todo aprobado, 1 hay escaladas o bloqueadas, 3 pausado por cupo.
 informe: escribe plan.md e informe.md en la pizarra.
 revisar: compuerta y, si pasa, un agente revisor responde APROBADO o ESCALAR (salida 0 solo si APROBADO).
 opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
@@ -76,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tiempo", type=int, default=600)
     p.add_argument("--modelo")
     p.add_argument("--modelo-revisor", action="append")
+    p.add_argument("--modelo-respaldo", action="append", default=[])
     p.add_argument("--repo", type=Path)
     p.add_argument("--trabajo", type=Path)
     p.add_argument("--pizarra", type=Path)
@@ -182,12 +185,16 @@ def _lote_cmd(a, p) -> int:
             return 1
         reglas = _reglas(a.reglas or a.ficha.parent / "reglas.toml")
         t = reglas["tiempos"]
+        error = _error_respaldo(a.ficha, a.modelo, a.modelo_respaldo)
+        if error:
+            print("ERROR  " + error)
+            return 1
         worker, _ = cliente_desde_ficha(a.ficha, a.agente_worker)
         revisor, _ = cliente_desde_ficha(a.ficha, a.agente_revisor)
         id_lote, texto, tareas = leer_lote(carpeta)
         cfg = _lote.Config(
             repo=a.repo, trabajo=a.trabajo, worker=worker, revisor=revisor, modelo_worker=a.modelo,
-            modelos_revisor=a.modelo_revisor, python=a.python, base=a.desde or "HEAD",
+            respaldo_worker=a.modelo_respaldo, modelos_revisor=a.modelo_revisor, python=a.python, base=a.desde or "HEAD",
             fallos_para_escalar=reglas["escalado"]["fallos_para_escalar"], frases_cupo=reglas["cupo"]["frases"],
             limites_worker=Limites(total_s=t["worker_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
             limites_revisor=Limites(total_s=t["revisor_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
@@ -204,6 +211,26 @@ def _lote_cmd(a, p) -> int:
     if resultado == "pausado":
         return 3
     return 0 if all(x == "aprobada" for x in estados) else 1
+
+
+def _error_respaldo(ficha: Path, principal: str, respaldos: list[str]) -> str:
+    """Cada respaldo del worker debe estar aprobado para worker y no compartir cupo con los anteriores."""
+    if not respaldos:
+        return ""
+    from .ficha import leer_toml
+    modelos = {m.get("id"): m for m in leer_toml(ficha, Resultado()).get("modelo", [])}
+    vistos = []
+    for ident in [principal, *respaldos]:
+        m = modelos.get(ident)
+        if m is None:
+            return f"el modelo {ident} no está en la ficha (hace falta su grupo de cupo para el respaldo)"
+        if ident != principal and not (m.get("aprobado") is True and "worker" in m.get("roles", [])):
+            return f"el modelo de respaldo {ident} no está aprobado para el rol worker en la ficha"
+        grupo = m.get("grupo_cupo")
+        if grupo in vistos:
+            return f"el modelo de respaldo {ident} comparte el grupo de cupo {grupo} con otro modelo del worker"
+        vistos.append(grupo)
+    return ""
 
 
 def _reglas(ruta: Path):

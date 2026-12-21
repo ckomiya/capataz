@@ -8,7 +8,7 @@ from capataz.cli import main
 from capataz.lote import APROBADA, BLOQUEADA, ESCALADA, SIN_INTEGRAR, Config, Lote, Pizarra, prompt_worker
 from capataz.opencode_api import ResultadoTarea
 from capataz.paquete import leer_lote
-from capataz.repo import commit_desde_carpeta, extraer, git, resolver
+from capataz.repo import commit_desde_carpeta, extraer, git, leer_archivo, resolver
 from capataz.revisor import Revision
 
 from test_compuerta import BASE, PRUEBAS, _commit, _git, repo  # noqa: F401
@@ -407,3 +407,110 @@ def test_preparar_deja_todo_escribible_para_el_worker(partida):
     for ruta in partida.rglob("*"):
         modo = ruta.stat().st_mode & 0o777
         assert modo in (0o666, 0o777), (ruta, oct(modo))
+
+
+# --- respaldo del worker ------------------------------------------------------------------------------
+MUDO = ResultadoTarea("sin_actividad", 300.0, "300 s sin novedades: ¿permiso pendiente?", "s1")
+
+
+def eventos_de(pizarra):
+    return [json.loads(x) for x in (pizarra / "registro.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_worker_mudo_pasa_al_respaldo_sin_contar_fallo_y_el_lote_sigue_con_el(tmp_path, repo, paquete):
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar_con("aprobado"), respuestas={("T1", 1): MUDO})
+    cfg.respaldo_worker = ["opencode/w2"]
+    assert lote.correr() == "terminado"
+    assert [(i, m) for i, _, _, m in cfg.worker.llamadas] == [("T1", "opencode/w"), ("T1", "opencode/w2"),
+                                                              ("T2", "opencode/w2")]
+    t1 = lote._t("T1")
+    assert t1["fallos"] == [] and t1["intentos"] == 1 and t1["modelo_worker"] == "opencode/w2"
+    assert estados(lote) == {"T1": APROBADA, "T2": APROBADA}
+    ev = [e for e in eventos_de(tmp_path / "pizarra") if e["evento"] == "worker_sin_respuesta"]
+    assert ev == [{**ev[0], "tarea": "T1", "modelo": "opencode/w", "nuevo_modelo": "opencode/w2"}]
+    assert not any(e["evento"] == "intento_repetido_tras_corte" for e in eventos_de(tmp_path / "pizarra"))
+
+
+def test_el_respaldo_reinicia_la_tarea_desde_cero(tmp_path, repo, paquete):
+    def ensucia(carpeta):
+        (carpeta / "basura.txt").write_text("a medias", encoding="utf-8")
+    lote, cfg = montar(tmp_path, repo, paquete, {("T1", 1): ensucia, ("T1", 2): accion_buena("sumar3")},
+                       revisar_con("aprobado"), respuestas={("T1", 1): MUDO})
+    cfg.respaldo_worker = ["opencode/w2"]
+    lote.tareas = lote.tareas[:1]
+    lote.correr()
+    assert lote._t("T1")["estado"] == APROBADA
+    assert leer_archivo(repo, lote._t("T1")["commit"], "basura.txt") is None
+
+
+def test_sin_respaldo_el_worker_mudo_cuenta_como_fallo(tmp_path, repo, paquete):
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3")}, revisar_con("aprobado"),
+                       respuestas={("T1", 1): MUDO})
+    lote.tareas = lote.tareas[:1]
+    lote.correr()
+    t1 = lote._t("T1")
+    assert len(t1["fallos"]) == 1 and "sin_actividad" in t1["fallos"][0] and t1["estado"] == APROBADA
+    assert {m for *_, m in cfg.worker.llamadas} == {"opencode/w"}
+
+
+def test_si_el_respaldo_tambien_queda_mudo_cuenta_fallo_y_escala(tmp_path, repo, paquete):
+    lote, cfg = montar(tmp_path, repo, paquete, {}, revisar_con("aprobado"),
+                       respuestas={("T1", n): MUDO for n in range(1, 6)})
+    cfg.respaldo_worker = ["opencode/w2"]
+    lote.correr()
+    assert [m for *_, m in cfg.worker.llamadas] == ["opencode/w", "opencode/w2", "opencode/w2"]
+    assert estados(lote) == {"T1": ESCALADA, "T2": BLOQUEADA}
+
+
+def test_un_fallo_que_no_es_mudez_no_cambia_de_modelo(tmp_path, repo, paquete):
+    lento = ResultadoTarea("tiempo_agotado", 1800.0, "pasó el tiempo máximo", "s1")
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3")}, revisar_con("aprobado"),
+                       respuestas={("T1", 1): lento})
+    cfg.respaldo_worker = ["opencode/w2"]
+    lote.tareas = lote.tareas[:1]
+    lote.correr()
+    assert [m for *_, m in cfg.worker.llamadas] == ["opencode/w", "opencode/w"]
+    assert len(lote._t("T1")["fallos"]) == 1
+
+
+def test_tras_un_apagon_sigue_con_el_modelo_de_respaldo(tmp_path, repo, paquete):
+    class Apagon(BaseException):
+        pass
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar_con("aprobado"), respuestas={("T1", 1): MUDO, ("T1", 2): Apagon()})
+    cfg.respaldo_worker = ["opencode/w2"]
+    with pytest.raises(Apagon):
+        lote.correr()
+    lote2 = Lote(cfg, lote.id, lote.texto, lote.tareas, Pizarra(tmp_path / "pizarra"))
+    assert lote2.correr() == "terminado"
+    assert [m for *_, m in cfg.worker.llamadas][2:] == ["opencode/w2", "opencode/w2"]
+    assert lote2._t("T1")["fallos"] == []
+
+
+def test_el_informe_muestra_el_modelo_del_worker_y_el_cambio(tmp_path, repo, paquete):
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar_con("aprobado"), respuestas={("T1", 1): MUDO})
+    cfg.respaldo_worker = ["opencode/w2"]
+    lote.correr()
+    informes.escribir(tmp_path / "pizarra", lote.id, lote.tareas)
+    texto = (tmp_path / "pizarra" / "informe.md").read_text(encoding="utf-8")
+    assert "Modelo del worker" in texto and "| opencode/w2 |" in texto
+    assert "quedó mudo con `opencode/w`" in texto
+
+
+def test_respaldo_del_worker_se_valida_contra_la_ficha(tmp_path):
+    from capataz.cli import _error_respaldo
+    ficha = tmp_path / "ficha.toml"
+    ficha.write_text(
+        '[[modelo]]\nid = "a"\ngrupo_cupo = "g1"\naprobado = true\nroles = ["worker"]\n'
+        '[[modelo]]\nid = "b"\ngrupo_cupo = "g2"\naprobado = true\nroles = ["worker", "revisor"]\n'
+        '[[modelo]]\nid = "c"\ngrupo_cupo = "g1"\naprobado = true\nroles = ["worker"]\n'
+        '[[modelo]]\nid = "d"\ngrupo_cupo = "g3"\naprobado = true\nroles = ["revisor"]\n'
+        '[[modelo]]\nid = "e"\ngrupo_cupo = "g4"\naprobado = false\nroles = ["worker"]\n', encoding="utf-8")
+    assert _error_respaldo(ficha, "a", []) == ""
+    assert _error_respaldo(ficha, "a", ["b"]) == ""
+    assert "grupo de cupo g1" in _error_respaldo(ficha, "a", ["c"])
+    assert "no está aprobado" in _error_respaldo(ficha, "a", ["d"])
+    assert "no está aprobado" in _error_respaldo(ficha, "a", ["e"])
+    assert "no está en la ficha" in _error_respaldo(ficha, "a", ["z"])

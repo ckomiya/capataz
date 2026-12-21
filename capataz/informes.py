@@ -42,10 +42,16 @@ def informe_md(estado: dict, registro: list[dict]) -> str:
         lineas += [f"**Pausado** por cupo agotado en {p['tarea']} ({p['quien']}). Se reanuda al volver a correr.", ""]
     if cortes:
         lineas += [f"Hubo {cortes} intento(s) repetido(s) tras un corte (apagón o cierre).", ""]
-    lineas += ["| Tarea | Estado | Intentos | Worker (s) | Revisor (s) | Commit |", "| --- | --- | --- | --- | --- | --- |"]
+    for r in registro:
+        if r["evento"] == "worker_sin_respuesta":
+            lineas += [f"En {r['tarea']} el worker quedó mudo con `{r['modelo']}`; desde ahí siguió con "
+                       f"`{r['nuevo_modelo']}`.", ""]
+    lineas += ["| Tarea | Estado | Intentos | Modelo del worker | Worker (s) | Revisor (s) | Commit |",
+               "| --- | --- | --- | --- | --- | --- | --- |"]
     for t in tareas:
         lineas.append(f"| {t['id']} | {NOMBRES.get(t['estado'], t['estado'])} | {t['intentos']} | "
-                      f"{t['segundos_worker']} | {t['segundos_revisor']} | {(t['commit'] or '-')[:10]} |")
+                      f"{t.get('modelo_worker') or '-'} | {t['segundos_worker']} | {t['segundos_revisor']} | "
+                      f"{(t['commit'] or '-')[:10]} |")
     con_fallos = [t for t in tareas if t["fallos"]]
     if con_fallos:
         lineas += ["", "## Intentos rechazados", ""]
