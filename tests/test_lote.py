@@ -401,3 +401,9 @@ def test_cli_informe(tmp_path, paquete, capsys):
 def test_cli_lote_pide_lo_que_falta(paquete):
     with pytest.raises(SystemExit):
         main(["lote", str(paquete), "--pizarra", "x"])
+
+
+def test_preparar_deja_todo_escribible_para_el_worker(partida):
+    for ruta in partida.rglob("*"):
+        modo = ruta.stat().st_mode & 0o777
+        assert modo in (0o666, 0o777), (ruta, oct(modo))

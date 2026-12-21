@@ -55,9 +55,30 @@ def vaciar(carpeta: Path) -> None:
 
 
 def preparar(carpeta: Path, repo: Path, ref: str) -> None:
-    """Deja la carpeta del worker limpia, con la versión `ref` y sin .git."""
+    """Deja la carpeta del worker limpia, con la versión `ref` y sin .git.
+
+    El worker corre con otro usuario que el capataz, así que todo lo extraído queda escribible para
+    él (archivos 666, carpetas 777; el bit de ejecutable se conserva). Quién entra lo limita la
+    carpeta padre, no estos permisos.
+    """
     vaciar(carpeta)
     git.extraer(repo, ref, carpeta)
+    abrir_permisos(carpeta)
+
+
+def abrir_permisos(carpeta: Path) -> None:
+    """Archivos rw para todos (rwx si ya eran ejecutables) y carpetas rwx. No sigue enlaces."""
+    for raiz, dirs, archivos in os.walk(carpeta):
+        for d in dirs:
+            ruta = os.path.join(raiz, d)
+            if not os.path.islink(ruta):
+                os.chmod(ruta, 0o777)
+        for a in archivos:
+            ruta = os.path.join(raiz, a)
+            if os.path.islink(ruta):
+                continue
+            modo = os.stat(ruta).st_mode
+            os.chmod(ruta, 0o777 if modo & stat.S_IXUSR else 0o666)
 
 
 def _ignorado(partes: tuple[str, ...]) -> bool:
