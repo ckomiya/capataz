@@ -81,9 +81,10 @@ def construir_pedido(secciones: dict[str, str], diff: str, salida_pruebas: str, 
 
 def revisar(cliente: ClienteOpenCode, modelo: str, repo: Path, base: str, cabeza: str, tarea_ruta: Path,
             python: str | None = None, tiempo_pruebas: int = 600, limites: Limites | None = None,
-            frases_cupo: list[str] | None = None, intentos: int = 3) -> Revision:
+            frases_cupo: list[str] | None = None, intentos: int = 3,
+            usuario_pruebas: str | None = None) -> Revision:
     tarea = leer_tarea(tarea_ruta)
-    v = _compuerta.evaluar(repo, base, cabeza, tarea, python, tiempo_pruebas)
+    v = _compuerta.evaluar(repo, base, cabeza, tarea, python, tiempo_pruebas, usuario_pruebas)
     informe = _compuerta.informe(v)
     if v.resultado != "aprobado":
         return Revision("rechazo_compuerta" if v.resultado == "rechazo" else "fallo_pruebas",

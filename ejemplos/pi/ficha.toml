@@ -24,7 +24,7 @@ herramienta = "opencode"
 roles = ["worker"]
 estado = "activo"
 api = "http://127.0.0.1:4096"
-clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
+clave_api_archivo = "~/.config/capataz/opencode_clave_worker"   # clave propia: el worker no debe conocer la del revisor
 carpeta_trabajo = "/srv/trabajo-worker"
 version_opencode = "1.19.6"
 

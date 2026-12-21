@@ -84,6 +84,7 @@ class Config:
     limites_worker: Limites | None = None
     limites_revisor: Limites | None = None
     tiempo_pruebas: int = 600
+    usuario_pruebas: str | None = None  # usuario sin llaves que corre las pruebas del worker (paso 6c)
     revisar: object = _revisor.revisar  # se puede sustituir en pruebas
 
 
@@ -268,7 +269,7 @@ class Lote:
         rev = None
         for modelo in c.modelos_revisor:
             rev = c.revisar(c.revisor, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
-                            c.limites_revisor, c.frases_cupo)
+                            c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas)
             if rev.decision != "escalar" or rev.estado_tarea in ("", "terminada"):
                 break
             self.p.anotar("revisor_sin_respuesta", tarea=tarea.id, modelo=modelo, motivo=rev.motivo[:200])

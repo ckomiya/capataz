@@ -87,3 +87,21 @@ python -m pytest -q
 `comprobar` pregunta a cada `opencode serve` de la ficha (solo lectura, no manda tareas ni gasta cupo): si responde y acepta la clave, qué versión dice (se compara con `version_opencode`; solo avisa), si sus modelos aprobados están disponibles ahora (error si no queda ninguno para un rol) y que la carpeta de trabajo del worker se pueda escribir. Salida 0 sin errores, 1 si hay errores.
 
 Tras un corte (por ejemplo `kill -9`), `lote` cancela la sesión que el worker tenía abierta en OpenCode y espera a que quede quieta antes de vaciar su carpeta. Si no se puede confirmar, el lote queda pausado (salida 3) y no toca la carpeta.
+
+### Usuario sin llaves para el worker (paso 6c)
+
+El código que escribe el modelo y sus pruebas no deben correr con un usuario que tenga llaves. Con `usuario_pruebas = "worker"` en `[worker]` de `reglas.toml` (o `--usuario-pruebas worker` en `compuerta` y `revisar`), la compuerta y el revisor corren pytest con `sudo -n -u worker -- PYTHON -B -m pytest ...`. Las carpetas temporales se abren (777) para ese usuario. Si se pasa del tiempo, se manda SIGTERM a `sudo`, que lo reenvía; el SIGKILL no llega a un proceso de otro usuario.
+
+Montaje en la Pi (una vez, como ckomiya con sudo):
+
+```
+sudo useradd -m -s /bin/bash worker && sudo passwd -l worker          # sin contraseña, sin sudo, home 700
+sudo install -D -m 755 ~/.opencode/bin/opencode /opt/opencode/bin/opencode   # copia legible por worker
+sudo python3 -m venv /srv/venv-worker && sudo /srv/venv-worker/bin/pip install pytest   # intérprete de pruebas
+echo 'capataz ALL=(worker) NOPASSWD: /srv/venv-worker/bin/python' | sudo tee /etc/sudoers.d/capataz-worker
+sudo chmod 440 /etc/sudoers.d/capataz-worker && sudo visudo -c
+sudo -u capataz sh -c 'umask 077; python3 -c "import secrets;print(secrets.token_urlsafe(32))" > ~/.config/capataz/opencode_clave_worker'
+```
+
+`sudoers` solo deja a `capataz` usar ese intérprete como `worker`, nada más. El worker usa su propia clave de OpenCode (`opencode_clave_worker`), distinta de la del revisor, porque el código del modelo puede leer el entorno del servidor del worker. Pasar `--python /srv/venv-worker/bin/python` (el intérprete de `capataz` está en un home privado que `worker` no puede leer). `scripts/pi/srv.sh worker` arranca el servidor como `worker`.
+

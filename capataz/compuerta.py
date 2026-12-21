@@ -103,18 +103,49 @@ def _autorizada(ruta: str, nombre: str, tarea: Tarea) -> bool:
     return any(a in (ruta, nombre, nombre.rsplit(".", 1)[-1], f"{ruta}::{nombre}") for a in tarea.pueden_cambiar)
 
 
-def _correr(cmd: list[str], carpeta: Path, tiempo: int):
-    """Corre pytest con entorno limpio y carpeta de inicio temporal. Devuelve (código, salida) o (None, motivo)."""
+def _abrir_para_otro_usuario(carpeta: Path) -> None:
+    """Deja la carpeta legible y escribible para el usuario de las pruebas del worker."""
+    for raiz, _, archivos in os.walk(carpeta):
+        os.chmod(raiz, 0o777)
+        for a in archivos:
+            ruta = os.path.join(raiz, a)
+            if not os.path.islink(ruta):
+                modo = os.stat(ruta).st_mode
+                os.chmod(ruta, modo | 0o666 | (0o111 if modo & 0o100 else 0))
+
+
+def _correr(cmd: list[str], carpeta: Path, tiempo: int, usuario: str | None = None):
+    """Corre pytest con entorno limpio y carpeta de inicio temporal. Devuelve (código, salida) o (None, motivo).
+
+    Con `usuario`, el comando corre como ese usuario del sistema (sin llaves) mediante `sudo -n -u`.
+    sudoers solo debe dejar al capataz usar el intérprete de pruebas como ese usuario (ver README).
+    """
     with tempfile.TemporaryDirectory(prefix="capataz-home-") as casa:
         entorno = git._entorno_limpio({"HOME": casa, "USERPROFILE": casa, "PYTHONDONTWRITEBYTECODE": "1",
                                        "PYTHONPATH": ""})
+        if usuario:
+            _abrir_para_otro_usuario(carpeta)
+            cmd = ["sudo", "-n", "-u", usuario, "--", *cmd]
         try:
-            r = subprocess.run(cmd, cwd=carpeta, env=entorno, capture_output=True, timeout=tiempo, check=False)
-        except subprocess.TimeoutExpired:
-            return None, f"se pasó de {tiempo} s"
+            proc = subprocess.Popen(cmd, cwd=carpeta, env=entorno, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    start_new_session=True)
         except OSError as e:
             return None, f"no se pudo ejecutar: {e.__class__.__name__}"
-    return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
+        try:
+            salida, _ = proc.communicate(timeout=tiempo)
+        except subprocess.TimeoutExpired:
+            # sudo reenvía SIGTERM al comando; SIGKILL no (y el comando es de otro usuario): primero TERM, luego KILL
+            proc.terminate()
+            try:
+                proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+            return None, f"se pasó de {tiempo} s"
+    texto = salida.decode("utf-8", "replace")
+    if usuario and proc.returncode == 1 and texto.lstrip().startswith("sudo:"):
+        return None, "sudo no dejó correr las pruebas como " + usuario + ": " + texto.strip().splitlines()[0][:200]
+    return proc.returncode, texto
 
 
 def _cuenta_pruebas(salida: str) -> int:
@@ -126,7 +157,7 @@ def _cola(salida: str, n: int = 6) -> str:
 
 
 def evaluar(repo: Path, base: str, cabeza: str, tarea: Tarea | None = None, python: str | None = None,
-            tiempo: int = 600) -> Veredicto:
+            tiempo: int = 600, usuario: str | None = None) -> Veredicto:
     tarea = tarea or Tarea()
     py = python or sys.executable
     base_c, cabeza_c = git.resolver(repo, base), git.resolver(repo, cabeza)
@@ -182,10 +213,10 @@ def evaluar(repo: Path, base: str, cabeza: str, tarea: Tarea | None = None, pyth
                     protegidas.append(ruta)
     anotar(5, [f"toca {r}" for r in protegidas])
     # 6 y 7: ejecutan pytest en copias temporales
-    cmd = [py, "-m", "pytest", "-p", "no:cacheprovider"]
+    cmd = [py, "-B", "-m", "pytest", "-p", "no:cacheprovider"]
     with git.copia_temporal(repo, base_c) as c_base, git.copia_temporal(repo, cabeza_c) as c_cabeza:
-        cod_b, sal_b = _correr(cmd + ["--collect-only", "-q"], c_base, tiempo)
-        cod_c, sal_c = _correr(cmd + ["--collect-only", "-q"], c_cabeza, tiempo)
+        cod_b, sal_b = _correr(cmd + ["--collect-only", "-q"], c_base, tiempo, usuario)
+        cod_c, sal_c = _correr(cmd + ["--collect-only", "-q"], c_cabeza, tiempo, usuario)
         if cod_b is None or cod_c is None or cod_b not in (0, 5) or cod_c not in (0, 5):
             anotar(6, ["no se pudo contar las pruebas: " + _cola((sal_c if cod_c != 0 else sal_b))])
         else:
@@ -196,7 +227,7 @@ def evaluar(repo: Path, base: str, cabeza: str, tarea: Tarea | None = None, pyth
             elif n_c - n_b < tarea.pruebas_nuevas_minimas:
                 fallas.append(f"suben {n_c - n_b} y se pedían al menos {tarea.pruebas_nuevas_minimas}")
             anotar(6, fallas)
-        cod, salida = _correr(cmd + ["-q"], c_cabeza, tiempo)
+        cod, salida = _correr(cmd + ["-q"], c_cabeza, tiempo, usuario)
         v.salida_pruebas = salida if cod is not None else ""
         anotar(7, [] if cod == 0 else [f"pytest terminó con código {cod}: " + _cola(salida)] if cod is not None
                else [salida])
