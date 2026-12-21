@@ -76,6 +76,7 @@ class Config:
     revisor: object                  # cliente OpenCode del revisor (otro servidor, solo lectura)
     modelo_worker: str
     modelos_revisor: list[str]       # el primero manda; los demás son respaldo ante un cuelgue
+    respaldo_worker: list[str] = field(default_factory=list)  # modelos del worker si el actual queda mudo
     python: str | None = None
     base: str = "HEAD"
     fallos_para_escalar: int = 2
@@ -116,10 +117,10 @@ class Lote:
             return
         base = git.resolver(self.cfg.repo, self.cfg.base)
         git.mover_rama(self.cfg.repo, self.rama, base)
-        self.p.estado = {"lote": self.id, "rama": self.rama, "base": base, "pausa": None,
+        self.p.estado = {"lote": self.id, "rama": self.rama, "base": base, "pausa": None, "modelo_worker": 0,
                          "tareas": [{"id": t.id, "estado": PENDIENTE, "fallos": [], "commit": None,
                                      "revision": None, "segundos_worker": 0.0, "segundos_revisor": 0.0,
-                                     "intentos": 0} for t in self.tareas]}
+                                     "intentos": 0, "modelo_worker": None} for t in self.tareas]}
         self.p.guardar()
         self.p.anotar("lote_iniciado", lote=self.id, base=base)
 
@@ -169,18 +170,21 @@ class Lote:
             rama_tmp = f"{self.rama}-{tarea.id}-{intento}"
             if t["estado"] == EN_CURSO:
                 self.p.anotar("intento_repetido_tras_corte", tarea=tarea.id, intento=intento)
-            t["estado"], t["intentos"] = EN_CURSO, intento
+            modelo = self._modelo_worker()
+            t["estado"], t["intentos"], t["modelo_worker"] = EN_CURSO, intento, modelo
             self.p.guardar()  # antes de actuar
-            self.p.anotar("tarea_lanzada", tarea=tarea.id, intento=intento)
+            self.p.anotar("tarea_lanzada", tarea=tarea.id, intento=intento, modelo=modelo)
 
             trabajo.preparar(c.trabajo, c.repo, base)
             motivo_prev = t["fallos"][-1] if t["fallos"] else ""
-            r = c.worker.correr_tarea(prompt_worker(self.texto, tarea, intento, motivo_prev), c.modelo_worker,
+            r = c.worker.correr_tarea(prompt_worker(self.texto, tarea, intento, motivo_prev), modelo,
                                       c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}")
             t["segundos_worker"] = round(t["segundos_worker"] + r.segundos, 1)
-            self.p.anotar("worker_termino", tarea=tarea.id, estado=r.estado, segundos=r.segundos)
+            self.p.anotar("worker_termino", tarea=tarea.id, estado=r.estado, segundos=r.segundos, modelo=modelo)
             if r.estado == "limite_cupo":
                 return self._pausar(tarea, t, "worker", r.motivo)
+            if r.estado == "sin_actividad" and self._pasar_al_respaldo(tarea, t, modelo, r.motivo):
+                continue  # el mismo intento vuelve a empezar desde cero con el modelo de respaldo
             if r.es_fallo:
                 self._fallo(tarea, t, f"el worker no terminó ({r.estado}): {r.motivo}")
                 continue
@@ -211,6 +215,25 @@ class Lote:
         self.p.guardar()
         self.p.anotar("tarea_escalada", tarea=tarea.id, fallos=len(t["fallos"]))
         return "escalada"
+
+    def _modelo_worker(self) -> str:
+        modelos = [self.cfg.modelo_worker, *self.cfg.respaldo_worker]
+        return modelos[min(self.p.estado.get("modelo_worker", 0), len(modelos) - 1)]
+
+    def _pasar_al_respaldo(self, tarea: TareaLote, t: dict, modelo: str, motivo: str) -> bool:
+        """Si el worker quedó mudo y queda un modelo de respaldo, el resto del lote sigue con ese modelo.
+
+        El cambio no cuenta como intento fallido: la tarea vuelve a pendiente y se repite desde cero.
+        """
+        indice = self.p.estado.get("modelo_worker", 0)
+        if indice >= len(self.cfg.respaldo_worker):
+            return False
+        self.p.estado["modelo_worker"] = indice + 1
+        t["estado"] = PENDIENTE
+        self.p.guardar()
+        self.p.anotar("worker_sin_respuesta", tarea=tarea.id, modelo=modelo, motivo=motivo[:200],
+                      nuevo_modelo=self._modelo_worker())
+        return True
 
     def _revisar(self, tarea: TareaLote, base: str, sha: str):
         """Revisa con el primer modelo; si se cuelga o no termina, con el siguiente (respaldo)."""
