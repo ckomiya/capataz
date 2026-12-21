@@ -25,7 +25,7 @@ class ErrorApi(Exception):
 
 @dataclass
 class Limites:
-    total_s: float = 1800.0       # worker 30 min, revisor 15 min (reglas.toml)
+    total_s: float = 1800.0       # worker 30 min, revisor 20 min (reglas.toml)
     inactividad_s: float = 300.0  # sin ninguna novedad de OpenCode
     sondeo_s: float = 3.0
 
