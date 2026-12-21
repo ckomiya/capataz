@@ -64,10 +64,20 @@ class Worker:
         self.carpeta, self.acciones, self.respuestas = carpeta, acciones or {}, respuestas or {}
         self.llamadas = []
         self.cuenta = {}
+        self.abortados = []
+        self.abort_quieta = True
 
-    def correr_tarea(self, texto, modelo, limites=None, frases_cupo=None, titulo=""):
+    abortos = None
+
+    def abortar(self, sid, intentos=10):
+        self.abortados.append(sid)
+        return self.abort_quieta
+
+    def correr_tarea(self, texto, modelo, limites=None, frases_cupo=None, titulo="", al_abrir=None):
         ident = titulo.rsplit("-", 1)[-1]
         self.cuenta[ident] = n = self.cuenta.get(ident, 0) + 1
+        if al_abrir:
+            al_abrir(f"ses-{ident}-{n}")
         self.llamadas.append((ident, n, texto, modelo))
         accion = self.acciones.get((ident, n), self.acciones.get(ident))
         if callable(accion):
@@ -514,3 +524,58 @@ def test_respaldo_del_worker_se_valida_contra_la_ficha(tmp_path):
     assert "no está aprobado" in _error_respaldo(ficha, "a", ["d"])
     assert "no está aprobado" in _error_respaldo(ficha, "a", ["e"])
     assert "no está en la ficha" in _error_respaldo(ficha, "a", ["z"])
+
+
+# --- sesión vieja del worker tras un corte (paso 6b) -------------------------------------------------
+def test_la_sesion_del_worker_se_anota_antes_de_mandar_la_tarea(tmp_path, repo, paquete):
+    class Corte(BaseException):
+        pass
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar_con("aprobado"), respuestas={("T2", 1): Corte()})
+    with pytest.raises(Corte):
+        lote.correr()
+    nuevo = Pizarra(tmp_path / "pizarra")
+    nuevo.cargar()
+    assert [t["sesion_worker"] for t in nuevo.estado["tareas"]] == [None, "ses-T2-1"]
+
+
+def test_tras_un_corte_se_cancela_la_sesion_vieja_antes_de_vaciar_la_carpeta(tmp_path, repo, paquete):
+    class Corte(BaseException):
+        pass
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar_con("aprobado"), respuestas={("T2", 1): Corte()})
+    with pytest.raises(Corte):
+        lote.correr()
+    cfg.worker.respuestas = {}
+    lote2 = Lote(cfg, lote.id, lote.texto, lote.tareas, Pizarra(tmp_path / "pizarra"))
+    assert lote2.correr() == "terminado"
+    assert cfg.worker.abortados == ["ses-T2-1"]
+    ev = [e["evento"] for e in eventos_de(tmp_path / "pizarra")]
+    assert ev.index("sesion_vieja_cancelada") < len(ev) - 1 - ev[::-1].index("tarea_lanzada")
+    assert lote2._t("T2")["sesion_worker"] is None
+
+
+def test_si_la_sesion_vieja_sigue_ocupada_se_pausa_sin_tocar_la_carpeta(tmp_path, repo, paquete):
+    class Corte(BaseException):
+        pass
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar_con("aprobado"), respuestas={("T2", 1): Corte()})
+    with pytest.raises(Corte):
+        lote.correr()
+    (cfg.trabajo / "marca.txt").write_text("no tocar", encoding="utf-8")
+    cfg.worker.respuestas, cfg.worker.abort_quieta = {}, False
+    lote2 = Lote(cfg, lote.id, lote.texto, lote.tareas, Pizarra(tmp_path / "pizarra"))
+    assert lote2.correr() == "pausado"
+    assert lote2.p.estado["pausa"]["quien"] == "worker" and lote2._t("T2")["fallos"] == []
+    assert (cfg.trabajo / "marca.txt").exists() and lote2._t("T2")["sesion_worker"] == "ses-T2-1"
+    assert "pausa_sesion_vieja" in [e["evento"] for e in eventos_de(tmp_path / "pizarra")]
+    cfg.worker.abort_quieta = True  # al volver a correr, ya quedó quieta y sigue
+    lote3 = Lote(cfg, lote.id, lote.texto, lote.tareas, Pizarra(tmp_path / "pizarra"))
+    assert lote3.correr() == "terminado"
+
+
+def test_sin_corte_no_se_cancela_nada(tmp_path, repo, paquete):
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar_con("aprobado"))
+    assert lote.correr() == "terminado" and cfg.worker.abortados == []
+    assert all(t["sesion_worker"] is None for t in lote.p.estado["tareas"])

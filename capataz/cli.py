@@ -27,6 +27,7 @@ AYUDA = """Uso:
                           --modelo M [--modelo-respaldo M2] --modelo-revisor M [--modelo-revisor M2] [--reglas R]
                           [--python PY] [--base REF]
   python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
+  python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
   python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
 
 validar: sin opciones, busca ficha.toml y reglas.toml dos carpetas más arriba del lote
@@ -36,7 +37,10 @@ medir: tokens ponderados de la última sesión de Claude Code cuya carpeta conte
 permisos: imprime el valor de OPENCODE_PERMISSION para arrancar `opencode serve` (worker).
 lote: corre el lote tarea por tarea (worker, compuerta, revisor) y anota todo en la pizarra; si se corta o se agota el
 cupo, al volver a correr sigue donde quedó. Si el worker queda mudo (sin actividad) y hay --modelo-respaldo (aprobado
-en la ficha para worker y de otro grupo de cupo), la tarea vuelve a empezar con ese modelo y el resto del lote lo usa. Salida 0 todo aprobado, 1 hay escaladas o bloqueadas, 3 pausado por cupo.
+en la ficha para worker y de otro grupo de cupo), la tarea vuelve a empezar con ese modelo y el resto del lote lo usa. Salida 0 todo aprobado, 1 hay escaladas o bloqueadas, 3 pausado (cupo agotado, o la sesión vieja del worker sigue ocupada tras un corte).
+comprobar: antes de un lote, pregunta a cada agente opencode activo (o a los dos nombrados) si responde, su versión y
+si sus modelos aprobados están disponibles ahora; revisa que la carpeta del worker se pueda escribir. No manda tareas.
+Salida 0 sin errores (los avisos no bloquean), 1 hay errores.
 informe: escribe plan.md e informe.md en la pizarra.
 revisar: compuerta y, si pasa, un agente revisor responde APROBADO o ESCALAR (salida 0 solo si APROBADO).
 opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
@@ -63,7 +67,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
-    p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe"])
+    p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -93,6 +97,8 @@ def main(argv: list[str] | None = None) -> int:
         return _permisos(a)
     if a.orden == "opencode":
         return _opencode(a)
+    if a.orden == "comprobar":
+        return _comprobar_cmd(a, p)
     if a.objetivo is None:
         p.error(f"{a.orden} necesita un argumento")
     if a.orden in ("lote", "informe"):
@@ -211,6 +217,21 @@ def _lote_cmd(a, p) -> int:
     if resultado == "pausado":
         return 3
     return 0 if all(x == "aprobada" for x in estados) else 1
+
+
+def _comprobar_cmd(a, p) -> int:
+    from .comprobar import comprobar_agentes
+    from .ficha import leer_toml
+    if not a.ficha:
+        p.error("comprobar necesita --ficha")
+    chequeo = validar_ficha(a.ficha)
+    if chequeo.errores:
+        print("ERROR  la ficha tiene errores (corre `validar`): " + chequeo.errores[0])
+        return 1
+    nombres = [n for n in (a.agente_worker, a.agente_revisor) if n]
+    res = comprobar_agentes(leer_toml(a.ficha, Resultado()), lambda n: cliente_desde_ficha(a.ficha, n)[0], nombres)
+    _imprimir("agentes", res)
+    return 1 if res.errores else 0
 
 
 def _error_respaldo(ficha: Path, principal: str, respaldos: list[str]) -> str:

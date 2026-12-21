@@ -144,6 +144,16 @@ class ClienteOpenCode:
                     return modelos
         raise ErrorApi("OpenCode respondió, pero sin una lista de modelos reconocible")
 
+    def version(self) -> str | None:
+        """Versión que dice el servidor (GET /global/health), o None si no la da.
+
+        Sin verificar en el OpenCode real: si la ruta o la forma no existen, devuelve None y no pasa nada.
+        """
+        codigo, texto = self.pedir("GET", "/global/health", espera=10)
+        d = a_json(texto)
+        v = d.get("version") if codigo == 200 and isinstance(d, dict) else None
+        return v if isinstance(v, str) and v else None
+
     def abrir_sesion(self, titulo: str) -> str:
         codigo, texto = self.pedir("POST", "/session", {"title": titulo})
         sid = (a_json(texto) or {}).get("id") if codigo == 200 and isinstance(a_json(texto), dict) else None
@@ -183,7 +193,9 @@ class ClienteOpenCode:
 
     # --- Una tarea con dos relojes ------------------------------------------
     def correr_tarea(self, texto: str, modelo: str, limites: Limites | None = None,
-                     frases_cupo: list[str] | None = None, titulo: str = "capataz") -> ResultadoTarea:
+                     frases_cupo: list[str] | None = None, titulo: str = "capataz",
+                     al_abrir=None) -> ResultadoTarea:
+        """`al_abrir(sid)` se llama con el id de la sesión recién abierta, antes de mandar la tarea."""
         lim = limites or Limites()
         frases = [f.lower() for f in (frases_cupo or [])]
 
@@ -192,6 +204,8 @@ class ClienteOpenCode:
             return any(f in bajo for f in frases)
 
         sid = self.abrir_sesion(titulo)
+        if al_abrir:
+            al_abrir(sid)
         codigo, cuerpo = self.enviar(sid, modelo, texto)
         if codigo not in (200, 202, 204):
             estado = "limite_cupo" if hay_cupo(cuerpo or "") else "error"
