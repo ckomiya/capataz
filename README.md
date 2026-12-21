@@ -105,3 +105,9 @@ sudo -u capataz sh -c 'umask 077; python3 -c "import secrets;print(secrets.token
 
 `sudoers` solo deja a `capataz` usar ese intérprete como `worker`, nada más. El worker usa su propia clave de OpenCode (`opencode_clave_worker`), distinta de la del revisor, porque el código del modelo puede leer el entorno del servidor del worker. Pasar `--python /srv/venv-worker/bin/python` (el intérprete de `capataz` está en un home privado que `worker` no puede leer). `scripts/pi/srv.sh worker` arranca el servidor como `worker`.
 
+
+### Subir la rama del lote a GitHub (paso 6d)
+
+Con `--remoto URL --clave-ssh RUTA`, al terminar o pausarse un lote el capataz sube `lote-<id>` y la rama `capataz/pizarra` (solo `estado.json`, `registro.jsonl`, `plan.md` e `informe.md`, en una historia aparte). Solo esas dos ramas: nunca la principal, y nunca con `--force`; si el remoto tiene otra historia, GitHub lo rechaza y queda anotado (`subida_fallida`) sin cambiar el resultado del lote. La llave es una deploy key con escritura solo para el repositorio del proyecto; se pasa por ruta y su contenido no se lee ni se imprime. Chris fusiona `lote-<id>` a `main` por PR en GitHub.
+
+Llave en la Pi: `sudo -iu capataz ssh-keygen -t ed25519 -N "" -C capataz-gastos-exp -f ~/.ssh/gastos_exp_escritura`, y la parte pública como *Deploy key* con *Allow write access* en el repositorio.

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -84,6 +85,9 @@ class Config:
     limites_worker: Limites | None = None
     limites_revisor: Limites | None = None
     tiempo_pruebas: int = 600
+    remoto: str | None = None        # dirección del repositorio en GitHub; sin ella el lote no sube nada (paso 6d)
+    clave_ssh: Path | None = None    # llave de escritura SOLO de ese repositorio (ruta; no se lee)
+    rama_principal: str = "main"
     usuario_pruebas: str | None = None  # usuario sin llaves que corre las pruebas del worker (paso 6c)
     revisar: object = _revisor.revisar  # se puede sustituir en pruebas
 
@@ -151,6 +155,22 @@ class Lote:
                 return "pausado"
         self.p.anotar("lote_terminado", estados={t["id"]: t["estado"] for t in self.p.estado["tareas"]})
         return "terminado"
+
+    def publicar(self) -> None:
+        """Se llama al terminar o pausarse, ya escritos plan.md e informe.md. Sube a GitHub la rama del lote y la pizarra (rama capataz/pizarra). Un fallo se anota y no cambia el resultado."""
+        c = self.cfg
+        if not c.remoto:
+            return
+        try:
+            git.commit_pizarra(c.repo, self.p.carpeta, mensaje=f"pizarra del lote {self.id}")
+        except git.ErrorGit as e:
+            self.p.anotar("pizarra_no_guardada", motivo=str(e)[:300])
+        for rama in (self.rama, "capataz/pizarra"):
+            try:
+                commit = git.subir(c.repo, rama, c.remoto, c.clave_ssh, c.rama_principal)
+                self.p.anotar("rama_subida", rama=rama, commit=commit)
+            except (git.ErrorGit, OSError, subprocess.SubprocessError) as e:
+                self.p.anotar("subida_fallida", rama=rama, motivo=str(e)[:300])
 
     def _fallo(self, tarea: TareaLote, t: dict, motivo: str) -> None:
         t["fallos"].append(motivo)

@@ -25,7 +25,7 @@ AYUDA = """Uso:
   python3 -m capataz opencode modelos|tarea --ficha F [--reglas R] [--modelo M] [--texto T] [--rol worker|revisor] [--total-s N] [--inactividad-s N]
   python3 -m capataz lote CARPETA_DEL_LOTE --repo R --trabajo W --pizarra P --ficha F --agente-worker N --agente-revisor N
                           --modelo M [--modelo-respaldo M2] --modelo-revisor M [--modelo-revisor M2] [--reglas R]
-                          [--python PY] [--base REF]
+                          [--python PY] [--base REF] [--remoto URL --clave-ssh RUTA]
   python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
   python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
   python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
@@ -41,6 +41,9 @@ en la ficha para worker y de otro grupo de cupo), la tarea vuelve a empezar con 
 comprobar: antes de un lote, pregunta a cada agente opencode activo (o a los dos nombrados) si responde, su versión y
 si sus modelos aprobados están disponibles ahora; revisa que la carpeta del worker se pueda escribir. No manda tareas.
 Salida 0 sin errores (los avisos no bloquean), 1 hay errores.
+--remoto URL --clave-ssh RUTA (lote): al terminar o pausarse, el capataz sube lote-<id> y la rama capataz/pizarra a ese
+repositorio con esa llave (de escritura solo para él). Nunca sube la rama principal ni usa --force; un fallo al subir se
+anota en el registro y no cambia el resultado del lote. Sin --remoto no sube nada.
 informe: escribe plan.md e informe.md en la pizarra.
 revisar: compuerta y, si pasa, un agente revisor responde APROBADO o ESCALAR (salida 0 solo si APROBADO).
 opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
@@ -83,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--python")
     p.add_argument("--tiempo", type=int, default=600)
     p.add_argument("--usuario-pruebas")
+    p.add_argument("--remoto")
+    p.add_argument("--clave-ssh", type=Path)
     p.add_argument("--modelo")
     p.add_argument("--modelo-revisor", action="append")
     p.add_argument("--modelo-respaldo", action="append", default=[])
@@ -208,10 +213,12 @@ def _lote_cmd(a, p) -> int:
             fallos_para_escalar=reglas["escalado"]["fallos_para_escalar"], frases_cupo=reglas["cupo"]["frases"],
             limites_worker=Limites(total_s=t["worker_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
             limites_revisor=Limites(total_s=t["revisor_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
+            remoto=a.remoto, clave_ssh=a.clave_ssh, rama_principal=_rama_principal(a.ficha),
             tiempo_pruebas=a.tiempo, usuario_pruebas=a.usuario_pruebas or reglas.get("worker", {}).get("usuario_pruebas"))
         lote = _lote.Lote(cfg, id_lote, texto, tareas, _lote.Pizarra(a.pizarra))
         resultado = lote.correr()
         _informes.escribir(a.pizarra, id_lote, tareas)
+        lote.publicar()  # sube lote-<id> y la pizarra si hay --remoto; los fallos solo se anotan
     except (ErrorApi, _repo.ErrorGit, ValueError, KeyError, OSError) as e:
         print(f"ERROR  {e}")
         return 1
@@ -236,6 +243,11 @@ def _comprobar_cmd(a, p) -> int:
     res = comprobar_agentes(leer_toml(a.ficha, Resultado()), lambda n: cliente_desde_ficha(a.ficha, n)[0], nombres)
     _imprimir("agentes", res)
     return 1 if res.errores else 0
+
+
+def _rama_principal(ficha: Path) -> str:
+    from .ficha import leer_toml
+    return leer_toml(ficha, Resultado()).get("proyecto", {}).get("rama_principal", "main")
 
 
 def _error_respaldo(ficha: Path, principal: str, respaldos: list[str]) -> str:

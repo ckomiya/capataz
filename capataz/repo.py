@@ -1,11 +1,13 @@
-"""Lo que el capataz necesita de git: leer, sacar copias y (paso 5) crear commits y ramas locales.
+"""Lo que el capataz necesita de git: leer, sacar copias, crear commits y ramas locales y (paso 6d) subir ramas.
 
-Sin shell y sin red. Subir a GitHub llega en el paso 6.
+Sin shell. La única función que usa la red es `subir`, y es la única pieza del capataz que sube a GitHub.
 """
 from __future__ import annotations
 
 import io
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -120,3 +122,65 @@ def copia_temporal(repo: Path, ref: str):
         raise ErrorGit(f"no se pudo extraer la copia temporal: {e.__class__.__name__}")
     finally:
         shutil.rmtree(carpeta, ignore_errors=True)
+
+
+# --- subir a GitHub (paso 6d) ---------------------------------------------------------------------------------
+RAMAS_SUBIBLES = re.compile(r"^(lote-[A-Za-z0-9._-]+|capataz/pizarra)$")
+ARCHIVOS_PIZARRA = ("estado.json", "registro.jsonl", "plan.md", "informe.md")
+
+
+def commit_pizarra(repo: Path, carpeta: Path, rama: str = "capataz/pizarra", mensaje: str = "pizarra",
+                   autor: str = "capataz", correo: str = "capataz@localhost") -> str | None:
+    """Commit con solo los archivos de la pizarra, hijo del anterior de `rama` (historia propia, sin tocar el código).
+
+    Devuelve None si no hay archivos o no cambió nada desde el último commit.
+    """
+    presentes = [a for a in ARCHIVOS_PIZARRA if (carpeta / a).is_file() and not (carpeta / a).is_symlink()]
+    if not presentes:
+        return None
+    previo = resolver(repo, f"refs/heads/{rama}") if _existe(repo, rama) else None
+    with tempfile.TemporaryDirectory(prefix="capataz-idx-") as d:
+        env = {"GIT_INDEX_FILE": str(Path(d) / "indice"), "GIT_WORK_TREE": str(carpeta),
+               "GIT_AUTHOR_NAME": autor, "GIT_AUTHOR_EMAIL": correo,
+               "GIT_COMMITTER_NAME": autor, "GIT_COMMITTER_EMAIL": correo}
+        git(repo, "add", "--", *presentes, env=env)
+        arbol = git(repo, "write-tree", env=env).strip()
+        if previo and git(repo, "rev-parse", f"{previo}^{{tree}}").strip() == arbol:
+            return None
+        args = ["commit-tree", arbol, "-m", mensaje] + (["-p", previo] if previo else [])
+        nuevo = git(repo, *args, env=env).strip()
+    mover_rama(repo, rama, nuevo)
+    return nuevo
+
+
+def _existe(repo: Path, rama: str) -> bool:
+    try:
+        git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{rama}^{{commit}}")
+        return True
+    except ErrorGit:
+        return False
+
+
+def subir(repo: Path, rama: str, remoto: str, clave_ssh: Path | None = None, principal: str = "main") -> str:
+    """Sube una rama local a `remoto` con una orden explícita y sin forzar. Devuelve el commit subido.
+
+    Solo `lote-<id>` y `capataz/pizarra`; nunca la rama principal. Si el remoto tiene algo que esta rama no
+    tiene, GitHub lo rechaza (no se usa --force). La clave SSH se pasa por ruta; su contenido no se lee ni se imprime.
+    """
+    if rama == principal or not RAMAS_SUBIBLES.match(rama):
+        raise ErrorGit(f"el capataz no sube la rama «{rama}» (solo lote-<id> y capataz/pizarra, nunca {principal})")
+    if not remoto or remoto.startswith("-") or any(c.isspace() for c in remoto):
+        raise ErrorGit("la dirección del remoto no es válida")
+    commit = resolver(repo, f"refs/heads/{rama}")
+    env = {"HOME": os.environ.get("HOME", "")}
+    ssh = "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
+    if clave_ssh:
+        ssh += f" -i {shlex.quote(str(clave_ssh))} -o IdentitiesOnly=yes"
+    env["GIT_SSH_COMMAND"] = ssh
+    r = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "push", "--no-verify", remoto,
+                        f"refs/heads/{rama}:refs/heads/{rama}"],
+                       capture_output=True, env=_entorno_limpio(env), check=False, timeout=120)
+    if r.returncode != 0:
+        ultima = [x for x in r.stderr.decode("utf-8", "replace").strip().splitlines() if x.strip()][-1:] or [""]
+        raise ErrorGit(f"git push de {rama} falló: {ultima[0][:300]}")
+    return commit
