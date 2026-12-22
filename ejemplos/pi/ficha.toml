@@ -58,3 +58,4 @@ roles = ["revisor", "worker"]
 [avisos]
 canal = "telegram"
 token_archivo = "~/.config/capataz/telegram_token"
+chat_id_archivo = "~/.config/capataz/telegram_chat_id"   # el número de tu chat con el bot; solo ese chat manda
