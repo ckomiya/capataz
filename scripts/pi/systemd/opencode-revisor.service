@@ -1,0 +1,15 @@
+[Unit]
+Description=opencode serve del revisor (capataz)
+StopWhenUnneeded=yes
+
+[Service]
+User=revisor
+Group=revisor
+WorkingDirectory=/srv/revisor-trabajo
+EnvironmentFile=/etc/capataz/revisor.env
+Environment=HOME=/home/revisor
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/opencode/bin/opencode serve --hostname 127.0.0.1 --port 4097
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes

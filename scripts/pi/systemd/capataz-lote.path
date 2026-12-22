@@ -1,0 +1,9 @@
+[Unit]
+Description=capataz: arranca el lote cuando hay trabajo pendiente (también tras un reinicio)
+
+[Path]
+PathExists=/home/capataz/trabajo-pendiente.json
+Unit=capataz-lote.service
+
+[Install]
+WantedBy=multi-user.target

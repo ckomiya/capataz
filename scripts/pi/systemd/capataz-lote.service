@@ -1,0 +1,12 @@
+[Unit]
+Description=capataz: corre el lote pendiente
+Requires=opencode-worker.service opencode-revisor.service
+Wants=network-online.target
+After=network-online.target opencode-worker.service opencode-revisor.service
+
+[Service]
+User=capataz
+WorkingDirectory=/home/capataz/capataz
+Environment=HOME=/home/capataz
+# Sin NoNewPrivileges: las pruebas corren como «worker» con sudo -n (paso 6c)
+ExecStart=/usr/bin/python3 -u -m capataz servicio --trabajo-pendiente /home/capataz/trabajo-pendiente.json
