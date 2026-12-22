@@ -242,10 +242,12 @@ HTTPServer(("127.0.0.1", int(sys.argv[-1])), H).serve_forever()
         f.chmod(f.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(puente, "PUERTOS", {"worker": (47196, 4098), "revisor": (47197, 4099), "carpeta": (47198, 4100)})
-    lanzados = []
+    lanzados, datos = [], []
     real = subprocess.Popen
 
     def anotar(*a, **k):
+        if "serve" in a[0]:
+            datos.append(k["env"]["XDG_DATA_HOME"])
         lanzados.append(real(*a, **k))
         return lanzados[-1]
 
@@ -262,5 +264,6 @@ HTTPServer(("127.0.0.1", int(sys.argv[-1])), H).serve_forever()
     llave.write_text("x")
     assert puente.correr(tmp_path / "base", llave, "puente@10.0.0.2", str(falso)) == 0
     assert all(p.poll() is not None for p in lanzados), "no queda nada encendido"
+    assert len(set(datos)) == 2, "cada OpenCode con su base de datos: compartida da «database is locked»"
     clave = (tmp_path / "base" / "clave").read_text()
     assert len(clave) > 20 and clave not in capsys.readouterr().out
