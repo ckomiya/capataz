@@ -24,7 +24,8 @@ class Falso:
 
     def __init__(self, tmp_path):
         self.recibido = []            # (método, datos)
-        self.novedades = []           # una lista por cada getUpdates
+        self.novedades = []           # lo que Chris toca DESPUÉS de que llega el mensaje
+        self.entregables = []         # lo que Telegram guarda y reenvía hasta que se le confirma con un offset
         self.http = 200
         falso = self
 
@@ -38,9 +39,11 @@ class Falso:
                     self.end_headers()
                     return
                 if metodo == "getUpdates":
-                    lote = falso.novedades.pop(0) if falso.novedades else []
-                    resultado = [u for u in lote if u["update_id"] >= datos["offset"]]
+                    falso.entregables = [u for u in falso.entregables if u["update_id"] >= datos["offset"]]
+                    resultado = list(falso.entregables)
                 elif metodo == "sendMessage":
+                    falso.entregables += falso.novedades
+                    falso.novedades = []
                     resultado = {"message_id": 99 + len(falso.enviados())}
                 else:
                     resultado = True
@@ -159,7 +162,7 @@ def test_enlace_para_abrir_el_pr():
 
 # --- la pregunta (T6) --------------------------------------------------------------------------------------
 def test_el_toque_se_guarda_antes_de_avanzar_el_offset(tg, tmp_path):
-    tg.novedades = [[toque(7, "1:esperar")]]
+    tg.novedades = [toque(7, "1:esperar")]
     p = Pizarra(tmp_path / "pz")
     pasos = []
     original = p.guardar
@@ -182,16 +185,16 @@ def test_el_toque_se_guarda_antes_de_avanzar_el_offset(tg, tmp_path):
 
 
 def test_un_toque_de_otro_chat_se_ignora(tg, tmp_path):
-    tg.novedades = [[toque(5, "1:parar", chat=999)], [toque(6, "1:esperar")]]
+    tg.novedades = [toque(5, "1:parar", chat=999), toque(6, "1:esperar")]
     p = Pizarra(tmp_path / "pz")
     assert preguntar(p, tg.canal()) == ("esperar", "telegram")
     assert p.estado["preguntas"][0]["respuesta"] == "esperar"
-    assert tg.offsets() == [0, 6]  # el toque ajeno se descartó sin atenderlo
+    assert tg.offsets()[-1] == 7  # el toque ajeno se descartó sin atenderlo y todo quedó confirmado
 
 
 def test_botones_de_otra_pregunta_o_con_datos_raros_se_ignoran(tg, tmp_path):
-    tg.novedades = [[toque(1, "9:parar"), toque(2, "1:borrar_todo"), toque(3, "basura"),
-                     {"update_id": 4, "message": {"chat": {"id": CHAT}, "text": "parar"}}]]
+    tg.novedades = [toque(1, "9:parar"), toque(2, "1:borrar_todo"), toque(3, "basura"),
+                    {"update_id": 4, "message": {"chat": {"id": CHAT}, "text": "parar"}}]
     p = Pizarra(tmp_path / "pz")
     assert preguntar(p, tg.canal()) == ("esperar", "sin_respuesta")
     assert p.estado["preguntas"][0]["respuesta"] is None and p.estado["telegram_offset"] == 5
@@ -202,18 +205,32 @@ def test_al_reiniciar_vuelve_a_preguntar_con_el_mismo_numero(tg, tmp_path):
     assert preguntar(p, tg.canal()) == ("esperar", "sin_respuesta")
     p2 = Pizarra(tmp_path / "pz")
     assert p2.cargar()
-    tg.novedades = [[toque(10, "1:parar")]]
+    tg.novedades = [toque(10, "1:parar")]
     assert preguntar(p2, tg.canal()) == ("parar", "telegram")
     assert len(p2.estado["preguntas"]) == 1 and len(tg.enviados()) == 2
     assert [r for r in map(json.loads, p2.ruta_registro.read_text(encoding="utf-8").splitlines())
             if r["evento"] == "pregunta_enviada"][-1]["reenviada"] is True
 
 
+def test_un_toque_viejo_de_otro_lote_no_contesta_una_pregunta_nueva(tg, tmp_path):
+    tg.entregables = [toque(3, "1:parar")]  # quedó guardado en Telegram de un lote anterior
+    tg.novedades = [toque(4, "1:esperar")]
+    p = Pizarra(tmp_path / "pz_nueva")
+    assert preguntar(p, tg.canal()) == ("esperar", "telegram")
+    assert "novedades_viejas_descartadas" in p.ruta_registro.read_text(encoding="utf-8")
+
+
+def test_tras_un_toque_se_le_confirma_a_telegram_que_ya_se_atendio(tg, tmp_path):
+    tg.novedades = [toque(7, "1:esperar")]
+    preguntar(Pizarra(tmp_path / "pz"), tg.canal())
+    assert tg.offsets()[-1] == 8 and tg.entregables == []
+
+
 def test_una_pregunta_contestada_no_se_reutiliza(tg, tmp_path):
     p = Pizarra(tmp_path / "pz")
-    tg.novedades = [[toque(1, "1:esperar")]]
+    tg.novedades = [toque(1, "1:esperar")]
     preguntar(p, tg.canal())
-    tg.novedades = [[toque(2, "2:parar")]]
+    tg.novedades = [toque(2, "2:parar")]
     assert preguntar(p, tg.canal()) == ("parar", "telegram")
     assert [q["n"] for q in p.estado["preguntas"]] == [1, 2]
 
@@ -265,7 +282,7 @@ class CanalFalso:
         return len(self.enviados)
 
     def actualizaciones(self, offset, espera_s):
-        return [toque(offset, self.pendientes.pop(0))] if self.pendientes else []
+        return [toque(offset, self.pendientes.pop(0))] if self.pendientes and self.enviados else []
 
     def es_mi_chat(self, u):
         return True
@@ -369,6 +386,23 @@ def test_el_aviso_final_lleva_el_enlace_solo_si_la_rama_subio(tmp_path, repo, pa
     n = len(canal.enviados)
     lote.avisar_final("pausado")
     assert len(canal.enviados) == n  # un lote pausado no manda el aviso de fin
+
+
+def test_avisar_probar_retoma_la_pizarra_existente(tmp_path, monkeypatch, capsys):
+    ficha = tmp_path / "ficha.toml"
+    ficha.write_text('[avisos]\ncanal = "telegram"\ntoken_archivo = "t"\nchat_id = 42\n', encoding="utf-8")
+    p = Pizarra(tmp_path / "pz")
+    p.estado = {"preguntas": [{"n": 1, "tarea": "prueba", "quien": "prueba", "opciones": OPC, "mensaje": 5,
+                               "respuesta": "parar", "fuente": "telegram"}], "telegram_offset": 9}
+    p.guardar()
+    vistos = {}
+
+    def falso_decidir(pizarra, *a, **k):
+        vistos["estado"] = dict(pizarra.estado)
+        return "esperar", "telegram"
+    monkeypatch.setattr(avisos, "decidir", falso_decidir)
+    assert main(["avisar", "--probar", "--ficha", str(ficha), "--pizarra", str(p.carpeta)]) == 0
+    assert vistos["estado"]["telegram_offset"] == 9  # cargó lo que ya había
 
 
 def test_avisar_probar_pide_un_canal_de_telegram(tmp_path, capsys):

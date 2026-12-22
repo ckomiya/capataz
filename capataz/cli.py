@@ -290,6 +290,7 @@ def _avisar_cmd(a, p) -> int:
         print("ERROR  " + (aviso or "el canal de avisos de la ficha no es telegram"))
         return 1
     pizarra = _lote.Pizarra(a.pizarra or Path(tempfile.mkdtemp(prefix="capataz-avisar-")))
+    pizarra.cargar()  # si la pizarra ya existe, sigue con su estado (preguntas y offset)
     respuesta, fuente = _avisos.decidir(
         pizarra, canal, "prueba", "prueba", "esto es una prueba del capataz. Toca un botón.",
         ["esperar", "otro_modelo", "parar"], espera_max_s=a.espera_s, sondeo_s=min(20.0, a.espera_s))

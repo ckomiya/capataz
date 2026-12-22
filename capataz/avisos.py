@@ -153,6 +153,8 @@ def decidir(p, canal, tarea: str, quien: str, texto: str, opciones: list[str], e
     if canal is None:
         p.anotar("pregunta_sin_canal", pregunta=q["n"])
         return "esperar", "sin_canal"
+    if not reenviada:
+        _vaciar(p, canal)  # un toque viejo (de otro lote) no debe contestar una pregunta nueva
 
     avisado = False
     try:
@@ -194,11 +196,33 @@ def decidir(p, canal, tarea: str, quien: str, texto: str, opciones: list[str], e
                     _aceptar(p, q, clave, "telegram")  # 1) guardar la respuesta
                     p.estado["telegram_offset"] = offset  # 2) avanzar el offset
                     p.guardar()
+                    _olvidar(canal, offset)  # que Telegram también deje de reenviar lo ya atendido
                     canal.confirmar_toque(str(toque.get("id", "")), f"Recibido: {ETIQUETAS[clave]}")
                     return clave, "telegram"  # 3) actuar
         if novedades:
             p.estado["telegram_offset"] = offset
             p.guardar()
+
+
+def _olvidar(canal, offset: int) -> None:
+    """getUpdates con un offset mayor le dice a Telegram que lo anterior ya se atendió. Si falla no importa."""
+    try:
+        canal.actualizaciones(offset, 0)
+    except (ErrorAvisos, OSError):
+        pass
+
+
+def _vaciar(p, canal) -> None:
+    """Antes de una pregunta nueva: descarta lo que Telegram guardara de antes (hasta 24 h) y lo da por atendido."""
+    try:
+        viejas = canal.actualizaciones(p.estado.get("telegram_offset", 0), 0)
+        if viejas:
+            p.estado["telegram_offset"] = max(u["update_id"] for u in viejas) + 1
+            p.guardar()
+            p.anotar("novedades_viejas_descartadas", cantidad=len(viejas))
+            _olvidar(canal, p.estado["telegram_offset"])
+    except (ErrorAvisos, OSError):
+        pass
 
 
 def _aceptar(p, q: dict, respuesta: str, fuente: str) -> str:
