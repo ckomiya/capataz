@@ -147,3 +147,16 @@ journalctl -u capataz-lote -f
 `lanzar.sh` deja `~capataz/trabajo-pendiente.json` con los argumentos de `lote`; `capataz-lote.path` arranca `capataz servicio` cuando el archivo existe, también al encender. Terminado, el archivo queda como `.hecho`; parado desde Telegram, `.parado`; abandonado por un error, `.fallido` (con aviso). Tras una pausa por cupo reintenta cada 6 horas; si un servidor no responde o no hay red, a los pocos segundos y hasta unos 18 minutos.
 
 Cancelar un lote: primero borrar `~capataz/trabajo-pendiente.json` y luego `sudo systemctl stop capataz-lote` (en el otro orden, systemd lo vuelve a arrancar).
+
+### El líder: de tus funciones a un lote (paso 6g)
+
+Se usa en la laptop, con `gastos-exp` en `main` actualizado y este repositorio clonado. Ejemplo en PowerShell, desde la carpeta de `capataz`:
+
+1. Escribe las funciones que quieres en un archivo de texto (`funciones.txt`), en lenguaje normal.
+2. `python -m capataz lider pedido --funciones ..\funciones.txt --proyecto ..\gastos-exp --lote L-001 --salida ..\pedido.md`
+3. Abre una sesión **nueva** de Claude Code en `gastos-exp` y pega el contenido de `pedido.md`. Claude escribe `lotes/L-001/`, lo valida y sube la rama `paquete-L-001`.
+4. Cierra la sesión y corre `python -m capataz lider anotar --proyecto ..\gastos-exp --lote L-001`: guarda los tokens en `lotes/L-001/cuota.json` y lo sube a la misma rama.
+5. Lee el paquete, abre el PR y fusiónalo. Esa fusión es tu aprobación del plan.
+6. En la Pi: `sudo -iu capataz sh -c 'SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh ~/pizarra-L-001 L-001'`.
+
+Si quedan tareas escaladas o bloqueadas, `python -m capataz lider cierre --proyecto ..\gastos-exp --lote L-001 --salida ..\cierre.md` arma el pedido de la sesión de cierre; después se anota con `--tipo cierre`.

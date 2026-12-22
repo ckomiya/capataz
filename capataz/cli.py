@@ -18,6 +18,7 @@ from . import informes as _informes
 from . import lote as _lote
 from . import avisos as _avisos
 from . import servicio as _servicio
+from . import lider as _lider
 
 AYUDA = """Uso:
   python3 -m capataz validar CARPETA_DEL_LOTE [--ficha F] [--reglas R] [--proyecto DIR]
@@ -33,6 +34,9 @@ AYUDA = """Uso:
   python3 -m capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]
   python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|otro_modelo|parar
   python3 -m capataz servicio --trabajo-pendiente ARCHIVO
+  python3 -m capataz lider pedido --funciones ARCHIVO --proyecto DIR --lote L-001 [--salida F] [--ficha F] [--reglas R]
+  python3 -m capataz lider anotar --proyecto DIR --lote L-001 [--tipo pedido|cierre] [--sesion ID]... [--sin-subir]
+  python3 -m capataz lider cierre --proyecto DIR --lote L-001 [--pizarra DIR] [--salida F]
   python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
 
 validar: sin opciones, busca ficha.toml y reglas.toml dos carpetas más arriba del lote
@@ -58,6 +62,10 @@ apaga. Un fallo de Telegram se anota y no cambia el resultado.
 avisar --probar: manda un mensaje de prueba con los tres botones y muestra qué tocaste (sin lote ni cupo).
 servicio (paso 6f): lo usa systemd. Corre el lote del archivo pendiente {"args": [...]} y lo reintenta si se pausa (6 h) o si
 un servidor no responde; al terminar renombra el archivo. `lote` sale con 4 si un servidor no responde y con 5 si hay otro error.
+lider (paso 6g, en la laptop): `pedido` arma el texto para pegar en una sesión nueva de Claude Code abierta en el proyecto
+(ficha por defecto: ejemplos/pi/ficha.toml); `anotar`, con la sesión ya cerrada, guarda sus tokens en lotes/<id>/cuota.json y
+lo sube a la rama actual (solo paquete-* o lote-*); `cierre` arma el texto para terminar las tareas no aprobadas, leyendo la
+pizarra de origin/capataz/pizarra.
 responder: plan B si Telegram no está disponible; deja la respuesta en respuestas.jsonl de la pizarra y el lote que espera la lee.
 revisar: compuerta y, si pasa, un agente revisor responde APROBADO o ESCALAR (salida 0 solo si APROBADO).
 opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
@@ -87,7 +95,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
     p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar",
-                                        "avisar", "responder", "servicio"])
+                                        "avisar", "responder", "servicio", "lider"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -119,6 +127,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--pregunta", type=int)
     p.add_argument("--respuesta")
     p.add_argument("--trabajo-pendiente", type=Path)
+    p.add_argument("--funciones", type=Path)
+    p.add_argument("--lote", dest="id_lote")
+    p.add_argument("--salida", type=Path)
+    p.add_argument("--tipo", choices=_lider.TIPOS, default="pedido")
+    p.add_argument("--sin-subir", action="store_true")
     p.add_argument("--rol", choices=["worker", "revisor"], default="worker")
     p.add_argument("--total-s", type=float)
     p.add_argument("--inactividad-s", type=float)
@@ -137,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
         if not a.trabajo_pendiente:
             p.error("servicio necesita --trabajo-pendiente")
         return _servicio.correr(a.trabajo_pendiente, lambda args: main(["lote", *args]), _avisar_de_trabajo)
+    if a.orden == "lider":
+        return _lider_cmd(a, p)
     if a.objetivo is None:
         p.error(f"{a.orden} necesita un argumento")
     if a.orden in ("lote", "informe"):
@@ -164,6 +179,39 @@ def main(argv: list[str] | None = None) -> int:
         total.sumar(res)
     print(f"\nResultado: {len(total.errores)} errores, {len(total.avisos)} avisos")
     return 1 if total.errores else 0
+
+
+def _lider_cmd(a, p) -> int:
+    if a.objetivo not in ("pedido", "anotar", "cierre"):
+        p.error("lider necesita: pedido, anotar o cierre")
+    if not (a.proyecto and a.id_lote):
+        p.error(f"lider {a.objetivo} necesita --proyecto y --lote")
+    capataz = Path(__file__).resolve().parent.parent
+    try:
+        if a.objetivo == "anotar":
+            ruta, nota = _lider.anotar(a.proyecto, a.id_lote, a.tipo, a.sesion, a.base, not a.sin_subir)
+            print(f"Sesión {', '.join(nota['sesiones'])}: {nota['ponderado']:,} tokens ponderados")
+            print(f"Guardado en {ruta}" + ("" if a.sin_subir else " y subido"))
+            return 0
+        if a.objetivo == "pedido":
+            if not a.funciones:
+                p.error("lider pedido necesita --funciones")
+            ficha = a.ficha or capataz / "ejemplos" / "pi" / "ficha.toml"
+            texto = _lider.pedido(a.funciones, a.proyecto, ficha, a.reglas or ficha.parent / "reglas.toml",
+                                  a.id_lote, capataz)
+        else:
+            texto = _lider.cierre(a.proyecto, a.id_lote, a.pizarra)
+        if a.salida:
+            a.salida.write_text(texto, encoding="utf-8-sig")
+            print(f"Pedido escrito en {a.salida.resolve()}: ábrelo, cópialo y pégalo en una sesión nueva de Claude Code")
+        else:
+            if hasattr(sys.stdout, "reconfigure"):
+                sys.stdout.reconfigure(errors="replace")
+            print(texto)
+        return 0
+    except (_lider.ErrorLider, ErrorMedicion, OSError) as e:
+        print(f"ERROR  {e}")
+        return 1
 
 
 def _medir(a) -> int:
