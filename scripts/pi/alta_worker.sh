@@ -19,6 +19,10 @@ echo "1/6 usuario worker"
 id worker >/dev/null 2>&1 || useradd -m -s /bin/bash worker
 passwd -l worker >/dev/null
 chmod 700 /home/worker
+# Temporales de pytest de un worker anterior (otro numero de usuario): pytest se niega a usarlos.
+if [ -e /tmp/pytest-of-worker ] && [ "$(stat -c %u /tmp/pytest-of-worker)" != "$(id -u worker)" ]; then
+  rm -rf /tmp/pytest-of-worker
+fi
 case " $(id -nG worker) " in *" sudo "*) echo "worker esta en el grupo sudo: quitalo antes de seguir"; exit 1 ;; esac
 
 echo "2/6 copia de OpenCode"
@@ -47,7 +51,13 @@ sh "$AQUI/systemd/instalar.sh"
 echo "comprobaciones"
 FALLOS=0
 mal() { echo "  MAL: $1"; FALLOS=1; }
-sudo -u capataz sudo -n -u worker /srv/venv-worker/bin/python -c 'import pytest' || mal "capataz no puede correr pytest como worker"
+# Una prueba de verdad que usa carpeta temporal, corrida como lo hara el capataz.
+PRUEBA=$(mktemp -d)
+echo 'def test_temporal(tmp_path): (tmp_path / "a").write_text("a")' > "$PRUEBA/test_alta.py"
+chmod -R a+rX "$PRUEBA"
+(cd /tmp && sudo -u capataz sudo -n -u worker /srv/venv-worker/bin/python -B -m pytest -q -p no:cacheprovider "$PRUEBA/test_alta.py" >/dev/null) \
+  || mal "capataz no puede correr pruebas como worker"
+rm -rf "$PRUEBA"
 for f in "$CLAVES/opencode_clave" "$CLAVES/telegram_token" "$CAPATAZ/.ssh/gastos_exp_escritura"; do
   if sudo -u worker test -r "$f"; then mal "worker puede leer $f"; fi
 done

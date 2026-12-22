@@ -17,6 +17,8 @@ if id worker >/dev/null 2>&1; then
   if pgrep -u worker >/dev/null; then
     echo "worker todavia tiene programas abiertos (tmux?). Cierralos y repite:"; pgrep -u worker -a; exit 1
   fi
+  # Sus temporales: si quedan, el worker nuevo (otro numero de usuario) no puede usarlos y las pruebas fallan.
+  find /tmp /var/tmp /dev/shm -xdev -user worker -delete
   userdel -r worker 2>/dev/null || userdel -r worker
 fi
 rm -rf /srv/venv-worker /srv/trabajo-worker /opt/opencode
