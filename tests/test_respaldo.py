@@ -8,6 +8,7 @@ import sys
 import tarfile
 import io
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,26 @@ def test_sin_cupo_y_laptop_apagada_queda_pausado_por_cupo(tmp_path, repo, paquet
     assert lote.correr() == "pausado"
     assert lote.p.estado["pausa"]["evento"] == "pausa_por_cupo"
     assert not lote.p.estado["tareas"][0]["fallos"]
+
+
+def test_el_aviso_dice_cuando_se_renueva_el_cupo(tmp_path, repo, paquete, monkeypatch):
+    hora = time.time() + 3600
+
+    class SinCupoHasta(Worker):
+        def correr_tarea(self, *a, **k):
+            return ResultadoTarea("limite_cupo", motivo="cupo agotado", renueva=hora)
+
+    preguntas = []
+    monkeypatch.setattr("capataz.avisos.decidir", lambda p, canal, t, q, texto, ops, espera, *a:
+                        preguntas.append((texto, espera)) or ("esperar", "sin_respuesta"))
+    lote, cfg = montar(tmp_path, repo, paquete, {})
+    cfg.avisos = type("Canal", (), {"enviar": lambda self, texto: preguntas.append((texto, None))})()
+    lote.agentes["worker"] = [Agente("pi-worker", SinCupoHasta(tmp_path / "trabajo"))]
+    assert lote.ejecutar() == "pausado"
+    assert lote.p.estado["pausa"]["renueva"] == hora
+    texto, espera = preguntas[0]
+    assert time.strftime("%H:%M", time.localtime(hora)) in texto and 3600 < espera < 3800
+    assert len(preguntas) == 1, "sin el aviso de «12 horas sin respuesta»"
 
 
 def test_si_ninguno_responde_es_un_error_reintentable(tmp_path, repo, paquete):
