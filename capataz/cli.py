@@ -302,6 +302,9 @@ def _lote_cmd(a, p) -> int:
         _informes.escribir(a.pizarra, id_lote, tareas)
         lote.publicar()  # sube lote-<id> y la pizarra si hay --remoto; los fallos solo se anotan
         lote.avisar_final(resultado)
+    except PermissionError as e:  # un archivo que no se puede leer o borrar: reintentar no lo arregla
+        print(f"ERROR  sin permiso: {e}")
+        return 5
     except (ErrorApi, OSError) as e:  # un servidor no responde o no hay red: se puede reintentar
         print(f"ERROR  {e}")
         return 4
