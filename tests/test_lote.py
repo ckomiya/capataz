@@ -471,6 +471,17 @@ def test_quienes_salen_de_la_ficha_sin_rutas_ni_direcciones():
     assert "clave" not in json.dumps(agentes) and "127.0.0.1" not in json.dumps(agentes)
 
 
+def test_el_gasto_del_lider_se_copia_a_la_pizarra_si_vino_en_el_paquete(tmp_path):
+    from capataz.cli import _copiar_cuota
+    lote, piz = tmp_path / "l", tmp_path / "p"
+    lote.mkdir(), piz.mkdir()
+    _copiar_cuota(lote, piz)
+    assert not (piz / "cuota.json").exists()
+    (lote / "cuota.json").write_text('{"lote": "L-9"}', encoding="utf-8")
+    _copiar_cuota(lote, piz)
+    assert json.loads((piz / "cuota.json").read_text(encoding="utf-8")) == {"lote": "L-9"}
+
+
 # --- CLI ---------------------------------------------------------------------------------------------
 def test_cli_informe(tmp_path, paquete, capsys):
     piz = tmp_path / "pz"

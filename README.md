@@ -79,6 +79,7 @@ El alta crea el usuario `monitor`, que solo puede leer esa carpeta. Las pizarras
 | --- | --- |
 | `tarea_lanzada`, `compuerta_iniciada`, `revisor_lanzado` | La posta pasa al worker, a la compuerta o al revisor. El último de los tres manda, hasta que llega `revision` u otro final |
 | `agentes` y `proyecto` en `estado.json` | Rol, herramienta, versión, máquina y sistema. Se copian de la ficha: son datos declarados, no detectados. El líder sale de la sección opcional `[lider]` |
+| `cuota.json` | Lo que gastó el líder, copiado del paquete si se corrió `lider anotar` antes de fusionarlo |
 | `tokens_worker` y `tokens_revisor` por tarea | Suma de los intentos, según OpenCode. `null` significa que OpenCode no los informó, no que fueron cero. Lo gastado en un intento cortado por un apagón no se cuenta |
 
 ## Alta y baja de un agente

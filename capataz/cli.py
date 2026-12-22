@@ -302,6 +302,7 @@ def _lote_cmd(a, p) -> int:
             avisos=canal, grupos=_grupos(a.ficha), reanudar=a.reanudar,
             proyecto=proyecto, agentes=agentes)
         lote = _lote.Lote(cfg, id_lote, texto, tareas, _lote.Pizarra(a.pizarra))
+        _copiar_cuota(carpeta, a.pizarra)
         resultado = lote.ejecutar()  # si el cupo se agota y hay Telegram, pregunta qué hacer
         _informes.escribir(a.pizarra, id_lote, tareas)
         lote.publicar()  # sube lote-<id> y la pizarra si hay --remoto; los fallos solo se anotan
@@ -368,6 +369,17 @@ def _quienes(ficha: Path, worker: str, revisor: str) -> tuple[str | None, list[d
                         "version": x.get("version_opencode"), "maquina": x.get("maquina"),
                         "sistema": sistemas.get(x.get("maquina"))})
     return datos.get("proyecto", {}).get("nombre"), agentes
+
+
+def _copiar_cuota(lote: Path, pizarra: Path) -> None:
+    """Lo que gastó el líder viene con el paquete; se copia para que quien mira la pizarra no necesite el repositorio."""
+    try:
+        texto = (lote / "cuota.json").read_text(encoding="utf-8")
+        (pizarra / "cuota.json").write_text(texto, encoding="utf-8")
+    except FileNotFoundError:
+        pass  # el plan se fusionó sin `lider anotar`: queda sin datos
+    except (OSError, ValueError) as e:
+        print(f"AVISO  no se pudo copiar cuota.json a la pizarra ({e.__class__.__name__})")
 
 
 def _avisar_cmd(a, p) -> int:
