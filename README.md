@@ -111,3 +111,15 @@ sudo -u capataz sh -c 'umask 077; python3 -c "import secrets;print(secrets.token
 Con `--remoto URL --clave-ssh RUTA`, al terminar o pausarse un lote el capataz sube `lote-<id>` y la rama `capataz/pizarra` (solo `estado.json`, `registro.jsonl`, `plan.md` e `informe.md`, en una historia aparte). Solo esas dos ramas: nunca la principal, y nunca con `--force`; si el remoto tiene otra historia, GitHub lo rechaza y queda anotado (`subida_fallida`) sin cambiar el resultado del lote. La llave es una deploy key con escritura solo para el repositorio del proyecto; se pasa por ruta y su contenido no se lee ni se imprime. Chris fusiona `lote-<id>` a `main` por PR en GitHub.
 
 Llave en la Pi: `sudo -iu capataz ssh-keygen -t ed25519 -N "" -C capataz-gastos-exp -f ~/.ssh/gastos_exp_escritura`, y la parte pública como *Deploy key* con *Allow write access* en el repositorio.
+
+
+### Avisos y preguntas por Telegram (paso 6e)
+
+Con `[avisos] canal = "telegram"`, `token_archivo` y el chat de Chris (`chat_id = NÚMERO`, o `chat_id_archivo = RUTA` para no ponerlo en el repo), `lote` avisa por Telegram y solo atiende ese chat:
+
+- **Avisos:** lote terminado (con el enlace de GitHub para abrir el PR si la rama subió), tarea escalada y subida fallida. No avisa cada tarea aprobada.
+- **Cupo agotado:** manda una pregunta numerada con botones: *Esperar*, *Usar otro modelo aprobado* (solo si hay otro modelo de otro grupo de cupo en la ficha) y *Parar el lote*. Plan de pago o Claude con costo no tienen botón: son decisiones de Chris fuera de Telegram. El mismo proceso del lote espera la respuesta hasta 12 horas. Sin respuesta, o con *Esperar*, el lote queda pausado (salida 3) y se reanuda al volver a correrlo. *Parar* lo marca: seguir exige `--reanudar`.
+- **Orden de seguridad (T6):** la pregunta se anota en `estado.json` antes de enviarse; al tocar un botón se guarda la respuesta, luego se avanza el offset de `getUpdates` y recién entonces se actúa. Al reiniciar, una pregunta sin respuesta se repite con el mismo número.
+- Un fallo de Telegram se anota (`aviso_fallido`) y nunca cambia el resultado del lote. El token se lee del archivo en cada llamada, no se imprime ni se guarda, y los errores no llevan la dirección que lo contiene. `--sin-avisos` apaga todo.
+
+Probar sin gastar cupo: `capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]` manda un mensaje con los tres botones y muestra qué tocaste. Si Telegram no está disponible mientras un lote espera, `capataz responder --pizarra P --pregunta N --respuesta esperar|otro_modelo|parar` deja la respuesta en `respuestas.jsonl` y el lote la lee.

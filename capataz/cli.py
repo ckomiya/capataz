@@ -16,6 +16,7 @@ from .permisos import como_variable, revisor_como_variable
 from . import revisor as _revisor
 from . import informes as _informes
 from . import lote as _lote
+from . import avisos as _avisos
 
 AYUDA = """Uso:
   python3 -m capataz validar CARPETA_DEL_LOTE [--ficha F] [--reglas R] [--proyecto DIR]
@@ -25,9 +26,11 @@ AYUDA = """Uso:
   python3 -m capataz opencode modelos|tarea --ficha F [--reglas R] [--modelo M] [--texto T] [--rol worker|revisor] [--total-s N] [--inactividad-s N]
   python3 -m capataz lote CARPETA_DEL_LOTE --repo R --trabajo W --pizarra P --ficha F --agente-worker N --agente-revisor N
                           --modelo M [--modelo-respaldo M2] --modelo-revisor M [--modelo-revisor M2] [--reglas R]
-                          [--python PY] [--base REF] [--remoto URL --clave-ssh RUTA]
+                          [--python PY] [--base REF] [--remoto URL --clave-ssh RUTA] [--sin-avisos] [--reanudar]
   python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
   python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
+  python3 -m capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]
+  python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|otro_modelo|parar
   python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
 
 validar: sin opciones, busca ficha.toml y reglas.toml dos carpetas más arriba del lote
@@ -45,6 +48,13 @@ Salida 0 sin errores (los avisos no bloquean), 1 hay errores.
 repositorio con esa llave (de escritura solo para él). Nunca sube la rama principal ni usa --force; un fallo al subir se
 anota en el registro y no cambia el resultado del lote. Sin --remoto no sube nada.
 informe: escribe plan.md e informe.md en la pizarra.
+Telegram (paso 6e): si [avisos] de la ficha es telegram y trae chat_id (o chat_id_archivo), `lote` avisa cuando termina (con el
+enlace para abrir el PR), cuando una tarea queda escalada y cuando falla una subida. Si el cupo se agota pregunta con botones
+(esperar, otro modelo aprobado de otro grupo, parar el lote) y espera la respuesta hasta 12 horas; sin respuesta o con «esperar»
+queda pausado (salida 3). «Parar» marca el lote: seguir exige --reanudar. Solo se atiende el chat de la ficha. --sin-avisos lo
+apaga. Un fallo de Telegram se anota y no cambia el resultado.
+avisar --probar: manda un mensaje de prueba con los tres botones y muestra qué tocaste (sin lote ni cupo).
+responder: plan B si Telegram no está disponible; deja la respuesta en respuestas.jsonl de la pizarra y el lote que espera la lee.
 revisar: compuerta y, si pasa, un agente revisor responde APROBADO o ESCALAR (salida 0 solo si APROBADO).
 opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
 --usuario-pruebas U (o [worker] usuario_pruebas en reglas.toml): las pruebas del worker corren como ese usuario del sistema,
@@ -72,7 +82,8 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
-    p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar"])
+    p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar",
+                                        "avisar", "responder"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -97,6 +108,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--agente-worker")
     p.add_argument("--agente-revisor")
     p.add_argument("--texto")
+    p.add_argument("--probar", action="store_true")
+    p.add_argument("--sin-avisos", action="store_true")
+    p.add_argument("--reanudar", action="store_true")
+    p.add_argument("--espera-s", type=float, default=120.0)
+    p.add_argument("--pregunta", type=int)
+    p.add_argument("--respuesta")
     p.add_argument("--rol", choices=["worker", "revisor"], default="worker")
     p.add_argument("--total-s", type=float)
     p.add_argument("--inactividad-s", type=float)
@@ -107,6 +124,10 @@ def main(argv: list[str] | None = None) -> int:
         return _opencode(a)
     if a.orden == "comprobar":
         return _comprobar_cmd(a, p)
+    if a.orden == "avisar":
+        return _avisar_cmd(a, p)
+    if a.orden == "responder":
+        return _responder_cmd(a, p)
     if a.objetivo is None:
         p.error(f"{a.orden} necesita un argumento")
     if a.orden in ("lote", "informe"):
@@ -204,6 +225,9 @@ def _lote_cmd(a, p) -> int:
         if error:
             print("ERROR  " + error)
             return 1
+        canal, aviso = (None, "") if a.sin_avisos else _canal(a.ficha)
+        if aviso:
+            print("AVISO  " + aviso)
         worker, _ = cliente_desde_ficha(a.ficha, a.agente_worker)
         revisor, _ = cliente_desde_ficha(a.ficha, a.agente_revisor)
         id_lote, texto, tareas = leer_lote(carpeta)
@@ -214,11 +238,13 @@ def _lote_cmd(a, p) -> int:
             limites_worker=Limites(total_s=t["worker_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
             limites_revisor=Limites(total_s=t["revisor_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
             remoto=a.remoto, clave_ssh=a.clave_ssh, rama_principal=_rama_principal(a.ficha),
-            tiempo_pruebas=a.tiempo, usuario_pruebas=a.usuario_pruebas or reglas.get("worker", {}).get("usuario_pruebas"))
+            tiempo_pruebas=a.tiempo, usuario_pruebas=a.usuario_pruebas or reglas.get("worker", {}).get("usuario_pruebas"),
+            avisos=canal, grupos=_grupos(a.ficha), reanudar=a.reanudar)
         lote = _lote.Lote(cfg, id_lote, texto, tareas, _lote.Pizarra(a.pizarra))
-        resultado = lote.correr()
+        resultado = lote.ejecutar()  # si el cupo se agota y hay Telegram, pregunta qué hacer
         _informes.escribir(a.pizarra, id_lote, tareas)
         lote.publicar()  # sube lote-<id> y la pizarra si hay --remoto; los fallos solo se anotan
+        lote.avisar_final(resultado)
     except (ErrorApi, _repo.ErrorGit, ValueError, KeyError, OSError) as e:
         print(f"ERROR  {e}")
         return 1
@@ -243,6 +269,54 @@ def _comprobar_cmd(a, p) -> int:
     res = comprobar_agentes(leer_toml(a.ficha, Resultado()), lambda n: cliente_desde_ficha(a.ficha, n)[0], nombres)
     _imprimir("agentes", res)
     return 1 if res.errores else 0
+
+
+def _canal(ficha: Path):
+    from .ficha import leer_toml
+    return _avisos.canal_desde_ficha((leer_toml(ficha, Resultado()) or {}).get("avisos"))
+
+
+def _grupos(ficha: Path) -> dict:
+    from .ficha import leer_toml
+    return {m.get("id"): m.get("grupo_cupo") for m in (leer_toml(ficha, Resultado()) or {}).get("modelo", [])}
+
+
+def _avisar_cmd(a, p) -> int:
+    import tempfile
+    if not (a.probar and a.ficha):
+        p.error("avisar necesita --probar y --ficha")
+    canal, aviso = _canal(a.ficha)
+    if canal is None:
+        print("ERROR  " + (aviso or "el canal de avisos de la ficha no es telegram"))
+        return 1
+    pizarra = _lote.Pizarra(a.pizarra or Path(tempfile.mkdtemp(prefix="capataz-avisar-")))
+    respuesta, fuente = _avisos.decidir(
+        pizarra, canal, "prueba", "prueba", "esto es una prueba del capataz. Toca un botón.",
+        ["esperar", "otro_modelo", "parar"], espera_max_s=a.espera_s, sondeo_s=min(20.0, a.espera_s))
+    if fuente == "sin_respuesta":
+        print(f"Sin respuesta en {a.espera_s:g} s. La pregunta queda en {pizarra.ruta_estado}: al volver a correr se repite.")
+        return 1
+    print(f"Respuesta: {respuesta} (por {fuente}). Pregunta {pizarra.estado['preguntas'][-1]['n']} guardada en {pizarra.ruta_estado}")
+    return 0
+
+
+def _responder_cmd(a, p) -> int:
+    if not (a.pizarra and a.pregunta is not None and a.respuesta):
+        p.error("responder necesita --pizarra, --pregunta y --respuesta")
+    pizarra = _lote.Pizarra(a.pizarra)
+    if not pizarra.cargar():
+        print(f"ERROR  no hay estado.json en {a.pizarra}")
+        return 1
+    q = next((x for x in pizarra.estado.get("preguntas", []) if x["n"] == a.pregunta), None)
+    if q is None:
+        print(f"ERROR  no hay una pregunta {a.pregunta} en esa pizarra")
+        return 1
+    if a.respuesta not in q["opciones"]:
+        print(f"ERROR  la respuesta debe ser una de: {', '.join(q['opciones'])}")
+        return 1
+    _avisos.guardar_respuesta_archivo(a.pizarra, a.pregunta, a.respuesta, _lote._ahora())
+    print(f"Anotado: pregunta {a.pregunta} = {a.respuesta}. El lote que la espera la leerá en unos segundos.")
+    return 0
 
 
 def _rama_principal(ficha: Path) -> str:

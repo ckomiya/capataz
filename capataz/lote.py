@@ -12,10 +12,12 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import avisos as _avisos
 from . import repo as git
 from . import revisor as _revisor
 from . import trabajo
@@ -90,6 +92,18 @@ class Config:
     rama_principal: str = "main"
     usuario_pruebas: str | None = None  # usuario sin llaves que corre las pruebas del worker (paso 6c)
     revisar: object = _revisor.revisar  # se puede sustituir en pruebas
+    avisos: object | None = None     # canal de Telegram (paso 6e); sin él no se avisa ni se pregunta nada
+    grupos: dict = field(default_factory=dict)  # modelo -> grupo de cupo, de la ficha: «otro modelo» debe ser de otro grupo
+    espera_respuesta_s: float = _avisos.ESPERA_MAX_S  # cuánto espera una respuesta tras una pausa por cupo (12 h)
+    sondeo_s: float = 20.0
+    reanudar: bool = False           # sigue un lote que Chris mandó parar
+    reloj: object = time.monotonic   # se pueden sustituir en pruebas
+    dormir: object = time.sleep
+
+
+def _leer_registro(ruta: Path) -> list[dict]:
+    from .informes import leer_registro
+    return leer_registro(ruta)
 
 
 def prompt_worker(texto_lote: str, tarea: TareaLote, intento: int, motivo_anterior: str) -> str:
@@ -118,6 +132,12 @@ class Lote:
             e = self.p.estado
             if e.get("lote") != self.id or [t["id"] for t in e["tareas"]] != [t.id for t in self.tareas]:
                 raise ValueError("el estado guardado es de otro lote o de otro plan: usa otra carpeta de pizarra")
+            if e.get("parado"):
+                if not self.cfg.reanudar:
+                    raise ValueError("el lote fue parado por una decisión tuya en Telegram: usa --reanudar para seguir")
+                e["parado"] = False
+                self.p.guardar()
+                self.p.anotar("lote_reanudado_tras_parar")
             self.p.anotar("reanudado")
             return
         base = git.resolver(self.cfg.repo, self.cfg.base)
@@ -171,6 +191,81 @@ class Lote:
                 self.p.anotar("rama_subida", rama=rama, commit=commit)
             except (git.ErrorGit, OSError, subprocess.SubprocessError) as e:
                 self.p.anotar("subida_fallida", rama=rama, motivo=str(e)[:300])
+                self._avisar(f"Lote {self.id}: no pude subir la rama {rama} a GitHub. Revisa el registro de la pizarra.")
+
+    # --- avisos y decisiones por Telegram (paso 6e) -------------------------------------------------------
+    def ejecutar(self) -> str:
+        """Como `correr`, pero si el cupo se agota pregunta qué hacer y, si Chris elige otro modelo, sigue."""
+        while True:
+            resultado = self.correr()
+            if resultado != "pausado" or self._decidir_pausa() != "reintentar":
+                return resultado
+
+    def _avisar(self, texto: str) -> None:
+        if self.cfg.avisos is None:
+            return
+        try:
+            self.cfg.avisos.enviar(texto)
+        except (_avisos.ErrorAvisos, OSError) as e:  # un fallo de Telegram nunca cambia el resultado del lote
+            self.p.anotar("aviso_fallido", motivo=str(e)[:200])
+
+    def avisar_final(self, resultado: str) -> None:
+        """Aviso de lote terminado, con el enlace para abrir el PR si la rama subió. Llamar tras `publicar`."""
+        if resultado != "terminado":
+            return
+        estados = [x["estado"] for x in self.p.estado["tareas"]]
+        partes = [f"{estados.count(e)} {e}" for e in sorted(set(estados))]
+        texto = f"Lote {self.id} terminado: " + ", ".join(partes) + "."
+        subida = any(r["evento"] == "rama_subida" and r.get("rama") == self.rama
+                     for r in _leer_registro(self.p.ruta_registro))
+        enlace = _avisos.enlace_comparar(self.cfg.remoto, self.cfg.rama_principal, self.rama) if subida else None
+        self._avisar(texto + (f"\nPara abrir el PR: {enlace}" if enlace else ""))
+
+    def _siguiente_modelo(self, quien: str):
+        """(clave del estado, índice, modelo) del siguiente modelo de OTRO grupo de cupo, o None."""
+        c = self.cfg
+        lista = [c.modelo_worker, *c.respaldo_worker] if quien == "worker" else list(c.modelos_revisor)
+        clave = "modelo_worker" if quien == "worker" else "modelo_revisor"
+        i = self.p.estado.get(clave, 0)
+        actual = lista[min(i, len(lista) - 1)]
+        for j in range(i + 1, len(lista)):
+            g1, g2 = c.grupos.get(actual), c.grupos.get(lista[j])
+            if g1 is None or g2 is None or g1 != g2:
+                return clave, j, lista[j]
+        return None
+
+    def _decidir_pausa(self) -> str:
+        """'reintentar' (seguir con otro modelo) o 'salir' (el lote queda pausado, salida 3)."""
+        c, p = self.cfg, self.p
+        pausa = p.estado["pausa"]
+        if pausa.get("evento") != "pausa_por_cupo":
+            self._avisar(f"Lote {self.id}: pausado en {pausa['tarea']}. {pausa['motivo']}")
+            return "salir"
+        if c.avisos is None:
+            return "salir"
+        quien, siguiente = pausa["quien"], self._siguiente_modelo(pausa["quien"])
+        opciones = ["esperar"] + (["otro_modelo"] if siguiente else []) + ["parar"]
+        texto = (f"el lote {self.id} se pausó porque se agotó el cupo del {quien} en la tarea {pausa['tarea']}. "
+                 "¿Qué hago? Si no respondes en 12 horas, queda en espera."
+                 "\nPlan de pago o Claude con costo: son decisiones tuyas fuera de Telegram.")
+        respuesta, fuente = _avisos.decidir(p, c.avisos, pausa["tarea"], quien, texto, opciones, c.espera_respuesta_s,
+                                           c.sondeo_s, c.reloj, c.dormir)
+        if respuesta == "otro_modelo" and siguiente:
+            clave, indice, modelo = siguiente
+            p.estado[clave] = indice
+            p.guardar()
+            p.anotar("modelo_cambiado_por_decision", quien=quien, nuevo_modelo=modelo)
+            return "reintentar"
+        if respuesta == "parar":
+            p.estado["parado"] = True
+            p.guardar()
+            p.anotar("lote_parado", tarea=pausa["tarea"])
+            self._avisar(f"Lote {self.id} parado. Para seguir: vuelve a correrlo con --reanudar.")
+            return "salir"
+        p.anotar("pausa_espera", fuente=fuente)
+        if fuente == "sin_respuesta":
+            self._avisar(f"Lote {self.id}: sin respuesta en 12 horas. Queda pausado; se reanuda al volver a correrlo.")
+        return "salir"
 
     def _fallo(self, tarea: TareaLote, t: dict, motivo: str) -> None:
         t["fallos"].append(motivo)
@@ -179,7 +274,7 @@ class Lote:
         self.p.anotar("intento_fallido", tarea=tarea.id, intento=len(t["fallos"]), motivo=motivo[:600])
 
     def _pausar(self, tarea: TareaLote, t: dict, quien: str, motivo: str, evento: str = "pausa_por_cupo") -> str:
-        self.p.estado["pausa"] = {"tarea": tarea.id, "quien": quien, "motivo": motivo[:300]}
+        self.p.estado["pausa"] = {"tarea": tarea.id, "quien": quien, "motivo": motivo[:300], "evento": evento}
         self.p.guardar()
         self.p.anotar(evento, tarea=tarea.id, quien=quien)
         return "pausa"
@@ -262,6 +357,8 @@ class Lote:
         t["estado"] = ESCALADA
         self.p.guardar()
         self.p.anotar("tarea_escalada", tarea=tarea.id, fallos=len(t["fallos"]))
+        self._avisar(f"Lote {self.id}: la tarea {tarea.id} quedó ESCALADA. No pasó la compuerta ni el revisor tras "
+                     f"{len(t['fallos'])} intentos; queda para Claude.")
         return "escalada"
 
     def _modelo_worker(self) -> str:
@@ -287,7 +384,7 @@ class Lote:
         """Revisa con el primer modelo; si se cuelga o no termina, con el siguiente (respaldo)."""
         c = self.cfg
         rev = None
-        for modelo in c.modelos_revisor:
+        for modelo in c.modelos_revisor[self.p.estado.get("modelo_revisor", 0):]:
             rev = c.revisar(c.revisor, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
                             c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas)
             if rev.decision != "escalar" or rev.estado_tarea in ("", "terminada"):

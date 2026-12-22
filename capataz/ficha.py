@@ -51,6 +51,8 @@ ESQ_MODELO = {
 ESQ_AVISOS = {
     "canal": ("str", True, ("telegram", "archivo"), None),
     "token_archivo": ("str", False, None, None),
+    "chat_id": ("int", False, None, None),            # el chat de Telegram al que se le habla (E4); solo ese chat manda
+    "chat_id_archivo": ("str", False, None, None),    # o la ruta de un archivo con ese número, para no ponerlo en el repo
 }
 ROLES = ("worker", "revisor")
 
@@ -170,6 +172,9 @@ def validar_ficha(ruta: Path) -> Resultado:
         revisar_tabla(avisos, ESQ_AVISOS, f"{n} [avisos]", res)
         if isinstance(avisos, dict) and avisos.get("canal") == "telegram" and "token_archivo" not in avisos:
             res.error(f"{n} [avisos]", "con canal telegram hace falta «token_archivo» (ruta del archivo del token)")
+        if isinstance(avisos, dict) and avisos.get("canal") == "telegram" and not (
+                "chat_id" in avisos or "chat_id_archivo" in avisos):
+            res.aviso(f"{n} [avisos]", "sin «chat_id» ni «chat_id_archivo» el capataz no podrá avisar por Telegram")
 
     # Referencias cruzadas
     nombres_maq = _unicos(maquinas, "nombre", f"{n} [[maquina]]", res)
