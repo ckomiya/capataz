@@ -13,6 +13,21 @@ Pi:      lanzar.sh -> worker -> pruebas -> revisor -> rama lote-L-001 -> aviso p
 
 Uso diario: [El líder](#el-líder-de-tus-funciones-a-un-lote-paso-6g). Instalación: [en una Pi](#instalación-en-una-pi). Cambiar de agente: [alta y baja](#alta-y-baja-de-un-agente).
 
+## Cuándo usarlo
+
+El capataz gasta una cuota de Claude casi fija en planificar (entre 89 000 y 129 000 tokens ponderados en tres lotes medidos), así que solo ahorra si programar el encargo cuesta bastante más que describirlo.
+
+| Lote medido (una corrida por lado) | Claude solo | Capataz | Resultado |
+|---|---|---|---|
+| 5 comandos chicos | 108 233 | 110 599 (102 %) | no ahorra |
+| Reorganizar el código, `--json`, `importar`, `deshacer` | 206 674 | 129 341 (63 %) | ahorra 37 % |
+
+- **Úsalo** para encargos cortos de pedir y largos de programar: cambios repetidos en muchos archivos, reorganizaciones, muchas pruebas.
+- **No lo uses** para una tarea suelta o unos pocos cambios chicos, ni si lo quieres ya (tardó unos 25 minutos frente a 5).
+- Es una guía, no una regla probada: el punto de equilibrio exacto no se conoce.
+
+En el trabajo real no se corre el control, así que el ahorro no se puede medir. Anota por lote la cuota del líder (queda en `lotes/<id>/cuota.json`), cuántas tareas se aprobaron al primer intento y si tuviste que corregir código a mano.
+
 ## Instalación en una Pi
 
 **Sin probar de principio a fin.** La Pi actual se montó paso a paso; lo único hecho para repetirse con un comando es el alta del worker y el arranque automático. Antes de eso hacen falta, una sola vez:
