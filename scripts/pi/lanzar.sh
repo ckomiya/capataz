@@ -62,7 +62,7 @@ args = [e["LOTE"], "--repo", e["REPO"], "--trabajo", "/srv/trabajo-worker",
 with open(e["RUTA_FICHA"], "rb") as f:
     agentes = tomllib.load(f)["agente"]
 for rol in ("worker", "revisor"):
-    nombres = [a["nombre"] for a in agentes if a.get("estado") == "activo" and a.get("herramienta") == "opencode"
+    nombres = [a["nombre"] for a in agentes if a.get("estado") == "activo" and a.get("herramienta") in ("opencode", "kilo")
                and rol in a.get("roles", [])]
     if not nombres:
         sys.exit(f"la ficha no tiene un agente activo para {rol}")

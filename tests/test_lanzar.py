@@ -123,7 +123,7 @@ def test_los_agentes_salen_de_la_ficha_en_orden(tmp_path):
     args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
     for rol in ("worker", "revisor"):
         nombres = [args[i + 1] for i, x in enumerate(args) if x == f"--agente-{rol}"]
-        assert nombres == [f"pi-{rol}", f"laptop-{rol}"]
+        assert nombres == [f"pi-{rol}", f"laptop-{rol}", f"kilo-{rol}"]
 
 
 def test_la_ficha_con_puente_es_valida_y_un_respaldo_sin_clave_se_salta(tmp_path, monkeypatch, capsys):

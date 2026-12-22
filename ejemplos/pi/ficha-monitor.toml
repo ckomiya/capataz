@@ -5,7 +5,7 @@ etapa = "mvp"                 # mvp | crecimiento | mantenimiento
 criticidad = "prototipo"      # prototipo | critico
 prioridad = "cuota"           # cuota | rapidez
 cuota_max_lote = 200000       # tokens ponderados de Claude por lote
-proveedores_permitidos = ["opencode"]
+proveedores_permitidos = ["opencode", "kilo"]
 rama_principal = "main"
 hogar_control = "pi"          # máquina donde vive el capataz
 remoto = "git@github.com:ckomiya/capataz-monitor.git"
@@ -75,6 +75,32 @@ carpeta_trabajo = "~/.capataz-puente/carpeta-revisor"   # en la laptop
 version_opencode = "1.19.6"
 
 
+# Tercer respaldo: Kilo en la Pi, con modelos propios (scripts/pi/alta_kilo.sh). Sus modelos gratuitos pueden
+# registrar lo que reciben: solo para proyectos sin claves ni datos personales.
+[[agente]]
+nombre = "kilo-worker"
+maquina = "pi"
+herramienta = "kilo"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4296"
+clave_api_archivo = "~/.config/capataz/kilo_clave_worker"
+carpeta_trabajo = "/srv/trabajo-worker"
+version_opencode = "7.11.2"
+modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
+
+[[agente]]
+nombre = "kilo-revisor"
+maquina = "pi"
+herramienta = "kilo"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4297"
+clave_api_archivo = "~/.config/capataz/kilo_clave_revisor"
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "7.11.2"
+modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
+
 [[modelo]]
 id = "opencode/deepseek-v4.1-flash-free"
 grupo_cupo = "zen-gratis-1"
@@ -88,6 +114,13 @@ grupo_cupo = "zen-gratis-2"
 gratuito = true
 aprobado = true
 roles = ["revisor", "worker"]
+
+[[modelo]]
+id = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
+grupo_cupo = "kilo-gratis"
+gratuito = true
+aprobado = true
+roles = ["worker", "revisor"]
 
 [lider]                       # opcional; solo para mostrarlo en la pizarra
 herramienta = "claude-code"
