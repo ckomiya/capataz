@@ -81,6 +81,7 @@ class Agente:
     cliente: object
     transporte: object | None = None
     modelo: str | None = None  # modelo propio (otra herramienta, otros nombres); None = los del lote
+    etiqueta: str | None = None  # cómo se le nombra en los avisos, p. ej. «Kilo de la Pi»
 
 
 @dataclass
@@ -169,7 +170,8 @@ class Lote:
         self.p.anotar("agente_cambiado", quien=quien, tarea=tarea.id, de=actual.nombre, a=nuevo.nombre,
                       motivo=motivo[:200])
         causa = "sin cupo" if por_cupo else "no responde"
-        self._avisar(f"Lote {self.id}: el {quien} {actual.nombre} {causa}. Sigo con {nuevo.nombre}.")
+        self._avisar(f"Lote {self.id}: el {quien} {actual.etiqueta or actual.nombre} {causa}. "
+                     f"Sigo con {nuevo.etiqueta or nuevo.nombre}.")
         return True
 
     def _hubo_cupo(self, quien: str) -> bool:
