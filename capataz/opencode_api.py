@@ -339,7 +339,7 @@ def cliente_desde_ficha(ruta_ficha, nombre: str | None = None, **extra):
     import stat
     from pathlib import Path
 
-    from .ficha import leer_toml, validar_ficha
+    from .ficha import HERRAMIENTAS, leer_toml, validar_ficha
     from .comun import Resultado
 
     ruta = Path(ruta_ficha)
@@ -347,7 +347,7 @@ def cliente_desde_ficha(ruta_ficha, nombre: str | None = None, **extra):
     if chequeo.errores:
         raise ErrorApi("la ficha tiene errores (corre `validar`): " + chequeo.errores[0])
     datos = leer_toml(ruta, Resultado())
-    candidatos = [a for a in datos["agente"] if a["estado"] == "activo" and a["herramienta"] == "opencode"
+    candidatos = [a for a in datos["agente"] if a["estado"] == "activo" and a["herramienta"] in HERRAMIENTAS
                   and (nombre is None or a["nombre"] == nombre)]
     if not candidatos:
         raise ErrorApi("no hay un agente opencode activo" + (f" llamado «{nombre}»" if nombre else "") + " en la ficha")

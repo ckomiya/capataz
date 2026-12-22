@@ -307,3 +307,41 @@ HTTPServer(("127.0.0.1", int(sys.argv[-1])), H).serve_forever()
     assert len(set(datos)) == 2, "cada OpenCode con su base de datos: compartida da «database is locked»"
     clave = (tmp_path / "base" / "clave").read_text()
     assert len(clave) > 20 and clave not in capsys.readouterr().out
+
+
+# --- agentes con modelo propio (Kilo) ---------------------------------------
+def test_un_agente_con_modelo_propio_lo_usa_y_el_siguiente_vuelve_a_los_del_lote(tmp_path, repo, paquete):
+    class Mudo(Worker):
+        def correr_tarea(self, texto, modelo, *a, **k):
+            self.llamadas.append(modelo)
+            return ResultadoTarea("sin_actividad", motivo="nada", quieta_tras_abort=True)
+
+    kilo = Worker(tmp_path / "trabajo", ACCIONES)
+    lote, _ = montar(tmp_path, repo, paquete, {}, revisar=revisar_con("aprobado"))
+    lote.agentes["worker"] = [Agente("pi-worker", SinCupo(tmp_path / "trabajo")),
+                              Agente("kilo-worker", kilo, modelo="kilo/x:free")]
+    assert lote.ejecutar() == "terminado"
+    assert [x[3] for x in kilo.llamadas] == ["kilo/x:free"] * 2
+    assert lote.p.estado["tareas"][0]["modelo_worker"] == "kilo/x:free"
+
+    mudo = Mudo(tmp_path / "trabajo")
+    lote, _ = montar(tmp_path / "b", repo, paquete, {}, revisar=revisar_con("aprobado"))
+    lote.agentes["worker"] = [Agente("kilo-worker", mudo, modelo="kilo/x:free"),
+                              Agente("pi-worker", Worker(tmp_path / "b" / "trabajo", ACCIONES))]
+    assert lote.ejecutar() == "terminado"
+    assert mudo.llamadas == ["kilo/x:free"], "mudo sin más modelos: pasa al siguiente agente"
+
+
+def test_el_revisor_con_modelo_propio(tmp_path, repo, paquete):
+    pedidos = []
+
+    def revisar(cliente, modelo, *a, **k):
+        pedidos.append(modelo)
+        if modelo.startswith("kilo/"):
+            return Revision("aprobado", estado_tarea="terminada")
+        return Revision("pausa_cupo", "sin cupo", estado_tarea="limite_cupo")
+
+    lote, _ = montar(tmp_path, repo, paquete, ACCIONES, revisar=revisar)
+    lote.agentes["revisor"] = [Agente("pi-revisor", Revisor()), Agente("kilo-revisor", Revisor(), modelo="kilo/x:free")]
+    assert lote.ejecutar() == "terminado"
+    assert pedidos == ["opencode/r1", "kilo/x:free", "kilo/x:free"]

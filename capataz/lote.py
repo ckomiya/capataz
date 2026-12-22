@@ -80,6 +80,7 @@ class Agente:
     nombre: str
     cliente: object
     transporte: object | None = None
+    modelo: str | None = None  # modelo propio (otra herramienta, otros nombres); None = los del lote
 
 
 @dataclass
@@ -393,7 +394,7 @@ class Lote:
                     return self._pausar(tarea, t, "worker", "la sesión anterior del worker sigue ocupada o no se pudo "
                                         "comprobar; no se toca su carpeta hasta que quede quieta", "pausa_sesion_vieja")
             ag = self._agente("worker")
-            modelo = self._modelo_worker()
+            modelo = ag.modelo or self._modelo_worker()
             t["estado"], t["intentos"], t["modelo_worker"] = EN_CURSO, intento, modelo
             t["agente_worker"] = ag.nombre
             self.p.guardar()  # antes de actuar
@@ -427,7 +428,12 @@ class Lote:
                         return self._pausar(tarea, t, "worker", r.motivo)
                     if r.estado == "sin_conexion":
                         raise ErrorApi(r.motivo)
-                    if r.estado == "sin_actividad" and self._pasar_al_respaldo(tarea, t, modelo, r.motivo):
+                    if r.estado == "sin_actividad" and ag.modelo:  # no tiene otro modelo: otro agente
+                        t["estado"] = PENDIENTE
+                        if self._cambiar("worker", tarea, r.motivo):
+                            continue
+                    if r.estado == "sin_actividad" and not ag.modelo and \
+                            self._pasar_al_respaldo(tarea, t, modelo, r.motivo):
                         continue  # el mismo intento vuelve a empezar desde cero con el modelo de respaldo
                     if r.es_fallo:
                         self._fallo(tarea, t, f"el worker no terminó ({r.estado}): {r.motivo}")
@@ -512,7 +518,8 @@ class Lote:
         while True:
             ag = self._agente("revisor")
             try:
-                for modelo in c.modelos_revisor[self.p.estado.get("modelo_revisor", 0):]:
+                modelos = [ag.modelo] if ag.modelo else c.modelos_revisor[self.p.estado.get("modelo_revisor", 0):]
+                for modelo in modelos:
                     self.p.anotar("compuerta_iniciada", tarea=tarea.id)
                     rev = c.revisar(ag.cliente, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
                                     c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas,
@@ -526,6 +533,8 @@ class Lote:
                     self.p.anotar("revisor_sin_respuesta", tarea=tarea.id, modelo=modelo, motivo=rev.motivo[:200])
                 if rev.estado_tarea == "sin_conexion":
                     raise ErrorApi(rev.motivo)
+                if ag.modelo and rev.estado_tarea == "sin_actividad" and self._cambiar("revisor", tarea, rev.motivo):
+                    continue
             except ErrorApi as e:
                 if self._cambiar("revisor", tarea, str(e)):
                     continue

@@ -32,10 +32,13 @@ ESQ_MAQUINA = {
     "disco_libre_gb": ("num", False, None, 0),
     "disponibilidad": ("str|lista", True, None, None),
 }
+# Kilo trae el mismo servidor HTTP que OpenCode: se maneja igual.
+HERRAMIENTAS = ("opencode", "kilo")
+
 ESQ_AGENTE = {
     "nombre": S,
     "maquina": S,
-    "herramienta": ("str", True, ("opencode",), None),
+    "herramienta": ("str", True, HERRAMIENTAS, None),
     "roles": ("lista", True, None, None),
     "estado": ("str", True, ("activo", "retirado"), None),
     "prueba_minima": ("str", False, None, None),
@@ -45,6 +48,7 @@ ESQ_AGENTE = {
     "carpeta_trabajo": ("str", False, None, None),
     "version_opencode": ("str", False, None, None),
     "vpn": ("bool", False, None, None),
+    "modelo": ("str", False, None, None),             # modelo propio: este agente no usa los del lote
 }
 ESQ_MODELO = {
     "id": S,
@@ -171,7 +175,7 @@ def validar_ficha(ruta: Path) -> Resultado:
         revisar_tabla(a, ESQ_AGENTE, d, res)
         _roles_validos(a, d, res)
         _api_local(a, d, res)
-        if a.get("estado") == "activo" and a.get("herramienta") == "opencode":
+        if a.get("estado") == "activo" and a.get("herramienta") in HERRAMIENTAS:
             for campo in ("api", "clave_api_archivo", "carpeta_trabajo"):
                 if campo not in a:
                     res.error(d, f"un agente opencode activo necesita «{campo}»")
@@ -193,6 +197,15 @@ def validar_ficha(ruta: Path) -> Resultado:
             res.aviso(f"{n} [avisos]", "sin «chat_id» ni «chat_id_archivo» el capataz no podrá avisar por Telegram")
 
     # Referencias cruzadas
+    for i, a in enumerate(agentes, 1):
+        propio = a.get("modelo")
+        if not isinstance(propio, str):
+            continue
+        ficha_modelo = next((m for m in modelos if m.get("id") == propio), None)
+        roles = a.get("roles") if isinstance(a.get("roles"), list) else []
+        if ficha_modelo is None or ficha_modelo.get("aprobado") is not True or \
+                not set(roles) <= set(ficha_modelo.get("roles") or []):
+            res.error(f"{n} [[agente]] #{i}", f"su modelo «{propio}» debe estar en [[modelo]], aprobado para sus roles")
     nombres_maq = _unicos(maquinas, "nombre", f"{n} [[maquina]]", res)
     _unicos(agentes, "nombre", f"{n} [[agente]]", res)
     _unicos(modelos, "id", f"{n} [[modelo]]", res)

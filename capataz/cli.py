@@ -378,7 +378,7 @@ def _agentes(ficha: Path, nombres: list[str]) -> list:
         transporte = None
         if datos.get("api_archivos"):
             transporte = Transporte(datos["api_archivos"], cliente.clave)
-        res.append(_lote.Agente(nombre, cliente, transporte))
+        res.append(_lote.Agente(nombre, cliente, transporte, datos.get("modelo")))
     return res
 
 

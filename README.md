@@ -192,6 +192,14 @@ Para prestar la laptop, y mientras dure el lote:
 
 Límites: los datos de OpenCode del puente y su clave quedan en `~/.capataz-puente`. Las condiciones de OpenCode prohíben usar varias **cuentas** para saltarse sus límites; no dicen nada sobre usar el cupo sin cuenta de dos máquinas, así que ese uso queda a tu criterio. Mientras el puente está cerrado, otro programa de la Pi podría escuchar en esos puertos: el código del modelo corre allí como `worker`.
 
+### Tercer respaldo: Kilo en la Pi
+
+Kilo trae el mismo servidor que OpenCode y modelos gratuitos sin cuenta. Como sus modelos se llaman distinto, cada agente de Kilo declara el suyo en la ficha (`modelo = "kilo/..."`); si queda mudo, se pasa al siguiente agente. Se instala una vez, después de `instalar.sh`:
+
+    sudo sh /home/capataz/capataz/scripts/pi/alta_kilo.sh
+
+Usarlo solo en proyectos sin claves ni datos personales: Kilo avisa que algunos modelos gratuitos (los de NVIDIA entre ellos) registran lo que reciben. Sin cuenta, su límite se cuenta por dirección IP.
+
 ### Comprobar los agentes antes de un lote (paso 6b)
 
 `comprobar` pregunta a cada `opencode serve` de la ficha (solo lectura, no manda tareas ni gasta cupo): si responde y acepta la clave, qué versión dice (se compara con `version_opencode`; solo avisa), si sus modelos aprobados están disponibles ahora (error si no queda ninguno para un rol) y que la carpeta de trabajo del worker se pueda escribir. Salida 0 sin errores, 1 si hay errores.
