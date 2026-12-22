@@ -128,6 +128,25 @@ def test_sin_conexion_con_el_servidor_no_cuenta_como_sin_actividad():
     assert r.estado == "sin_conexion" and r.segundos < 100 and r.quieta_tras_abort is False
 
 
+@pytest.mark.parametrize("tarda,abre", [(3, True), (999, False)])
+def test_espera_a_que_opencode_termine_de_arrancar(tarda, abre):
+    reloj, intentos = [0.0], []
+    c = ClienteOpenCode("http://127.0.0.1:1", reloj=lambda: reloj[0],
+                        dormir=lambda s: reloj.__setitem__(0, reloj[0] + s))
+
+    def pedir(*a, **k):
+        intentos.append(1)
+        return (200, '{"id": "s1"}') if len(intentos) > tarda else (None, "URLError")
+
+    c.pedir = pedir
+    if abre:
+        assert c.abrir_sesion("t") == "s1"
+    else:
+        with pytest.raises(ErrorApi):
+            c.abrir_sesion("t")
+        assert 60 <= reloj[0] < 70
+
+
 # --- la carpeta -------------------------------------------------------------
 def test_ida_y_vuelta_conserva_lo_que_no_viaja(tmp_path):
     pi, laptop = tmp_path / "pi", tmp_path / "laptop"

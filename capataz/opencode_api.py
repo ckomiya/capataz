@@ -134,6 +134,7 @@ class ClienteOpenCode:
     vpn: bool = False
     reloj: object = time.monotonic
     dormir: object = time.sleep
+    arranque_s: float = 60.0  # systemd da por arrancado `opencode serve` antes de que escuche
     sin_red: bool = field(default=False, init=False, repr=False)  # la última llamada no tuvo respuesta
 
     def __post_init__(self):
@@ -194,7 +195,12 @@ class ClienteOpenCode:
         return v if isinstance(v, str) and v else None
 
     def abrir_sesion(self, titulo: str) -> str:
-        codigo, texto = self.pedir("POST", "/session", {"title": titulo})
+        limite = self.reloj() + self.arranque_s
+        while True:
+            codigo, texto = self.pedir("POST", "/session", {"title": titulo})
+            if codigo is not None or self.reloj() >= limite:  # solo se espera si no contestó nadie
+                break
+            self.dormir(5)
         sid = (a_json(texto) or {}).get("id") if codigo == 200 and isinstance(a_json(texto), dict) else None
         if not sid:
             raise ErrorApi(f"no se pudo abrir la sesión (código {codigo})")
