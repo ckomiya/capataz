@@ -29,6 +29,15 @@ def _parado(pizarra: Path) -> bool:
         return False
 
 
+def _espera_por_cupo(pizarra: Path) -> float:
+    """6 horas, o menos si el lote anotó a qué hora se renueva el cupo."""
+    try:
+        renueva = json.loads((pizarra / "estado.json").read_text(encoding="utf-8"))["pausa"]["renueva"]
+        return min(ESPERA_CUPO_S, max(60.0, float(renueva) - time.time() + 120))
+    except (OSError, ValueError, KeyError, TypeError):
+        return ESPERA_CUPO_S
+
+
 def leer_trabajo(ruta: Path) -> tuple[list[str], Path]:
     """(argumentos de `lote`, carpeta de la pizarra). ValueError si el archivo no sirve."""
     try:
@@ -70,8 +79,9 @@ def correr(ruta: Path, lanzar, avisar, dormir=time.sleep, reloj=time.monotonic) 
                 _apartar(ruta, "parado")
                 return 0
             fallos = 0
-            print(f"Lote pausado: se vuelve a intentar en {ESPERA_CUPO_S // 3600} horas.", flush=True)
-            dormir(ESPERA_CUPO_S)
+            espera = _espera_por_cupo(pizarra)
+            print(f"Lote pausado: se vuelve a intentar en {round(espera / 60)} minutos.", flush=True)
+            dormir(espera)
         elif codigo == 4 and fallos < len(ESPERAS_ARRANQUE):
             print(f"Un servidor no responde: se reintenta en {ESPERAS_ARRANQUE[fallos]} s.", flush=True)
             dormir(ESPERAS_ARRANQUE[fallos])

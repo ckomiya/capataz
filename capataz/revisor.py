@@ -50,6 +50,7 @@ class Revision:
     respuesta: str = ""      # lo que contestó el revisor (para auditar)
     intentos: int = 1        # cuántas veces se le pidió (se repite si se queda sin novedades)
     tokens: dict | None = None  # suma de todas las sesiones de esta revisión; None si OpenCode no los informa
+    renueva: float | None = None  # con pausa por cupo: cuándo se renueva (epoch), si se sabe
 
 
 def leer_veredicto(texto: str):
@@ -108,7 +109,8 @@ def revisar(cliente: ClienteOpenCode, modelo: str, repo: Path, base: str, cabeza
         if r.estado != "sin_actividad":
             break
     if r.estado == "limite_cupo":
-        return Revision("pausa_cupo", r.motivo, informe, r.estado, total, intentos=n, tokens=tokens)
+        return Revision("pausa_cupo", r.motivo, informe, r.estado, total, intentos=n, tokens=tokens,
+                        renueva=r.renueva)
     if r.es_fallo:
         return Revision("escalar", f"el revisor no terminó ({r.estado}, {n} intento(s)): {r.motivo}", informe,
                         r.estado, total, intentos=n, tokens=tokens)

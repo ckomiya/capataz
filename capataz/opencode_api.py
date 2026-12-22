@@ -42,11 +42,22 @@ class ResultadoTarea:
     texto: str = ""
     mensajes: str = ""
     quieta_tras_abort: bool | None = None  # None si no hubo abort
+    renueva: float | None = None           # con límite de cupo: hora (epoch) en que OpenCode piensa reintentar
 
     @property
     def es_fallo(self) -> bool:
         """El límite de cupo no cuenta como fallo del worker (decisión 4)."""
         return self.estado not in ("terminada", "limite_cupo")
+
+
+def hora_de_reintento(entrada: dict) -> float | None:
+    """`next` (ms) de un reintento, en segundos. Solo sirve si está lejos: sin `retry-after` del servicio,
+    OpenCode reintenta a los pocos segundos y eso no dice cuándo se renueva el cupo."""
+    n = entrada.get("next")
+    if isinstance(n, bool) or not isinstance(n, (int, float)):
+        return None
+    falta = n / 1000 - time.time()
+    return n / 1000 if 300 <= falta <= 2 * 86400 else None
 
 
 def a_json(texto):
@@ -294,8 +305,10 @@ class ClienteOpenCode:
                 accion = entrada.get("action")
                 accion = accion if isinstance(accion, dict) else {}
                 if accion.get("reason") in REINTENTO_POR_CUPO or hay_cupo(json.dumps(entrada, ensure_ascii=False)):
-                    return cierre("limite_cupo", "OpenCode avisó de un límite de cupo: "
-                                  f"{str(entrada.get('message'))[:200]}", crudo, abortar=True)
+                    res = cierre("limite_cupo", "OpenCode avisó de un límite de cupo: "
+                                 f"{str(entrada.get('message'))[:200]}", crudo, abortar=True)
+                    res.renueva = hora_de_reintento(entrada)
+                    return res
             vio_ocupada = vio_ocupada or bool(oc)
             if oc is False:  # volver a leer: el último mensaje pudo llegar justo después de la lectura anterior
                 crudo = self.mensajes(sid)

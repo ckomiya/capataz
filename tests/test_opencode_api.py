@@ -3,10 +3,12 @@ import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import time
+
 import pytest
 
 from capataz.cli import main
-from capataz.opencode_api import (ClienteOpenCode, ErrorApi, Limites, cliente_desde_ficha, modelos_de, sumar_tokens,
+from capataz.opencode_api import (hora_de_reintento, ClienteOpenCode, ErrorApi, Limites, cliente_desde_ficha, modelos_de, sumar_tokens,
                                   texto_asistente, tokens_de)
 from capataz.permisos import como_variable, construir_permiso
 
@@ -394,3 +396,10 @@ def test_un_reintento_pasajero_no_es_cupo(falso):
     r = cliente(falso)[0].correr_tarea("hola", "opencode/grande", Limites(total_s=900, inactividad_s=60),
                                              ["Free usage limit reached"])
     assert r.estado == "sin_actividad"
+
+
+def test_la_hora_de_renovacion_sale_del_reintento_solo_si_esta_lejos():
+    ahora = time.time()
+    assert hora_de_reintento({"next": (ahora + 3600) * 1000}) == pytest.approx(ahora + 3600)
+    for n in (1, (ahora + 4) * 1000, (ahora + 30 * 86400) * 1000, "mañana", None):
+        assert hora_de_reintento({"next": n}) is None

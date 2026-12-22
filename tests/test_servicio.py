@@ -1,5 +1,6 @@
 """Servicio (paso 6f): qué hace con el lote pendiente según cómo termine. Sin systemd ni red."""
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -120,3 +121,10 @@ def test_las_unidades_de_systemd_apuntan_a_lo_mismo():
     for nombre in ("opencode-worker.service", "opencode-revisor.service"):
         texto = (raiz / "systemd" / nombre).read_text(encoding="utf-8")
         assert "--hostname 127.0.0.1" in texto and "StopWhenUnneeded=yes" in texto and nombre in lote
+
+
+def test_si_el_lote_anoto_cuando_se_renueva_el_cupo_vuelve_entonces(tmp_path):
+    ruta, pizarra = trabajo(tmp_path)
+    (pizarra / "estado.json").write_text(json.dumps({"pausa": {"renueva": time.time() + 3600}}), encoding="utf-8")
+    _, esperas, _, _ = correr(ruta, [3, 0])
+    assert esperas == [pytest.approx(3720, abs=30)]
