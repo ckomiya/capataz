@@ -164,7 +164,7 @@ def correr(base: Path, llave: Path, destino: str, opencode: str) -> int:
         raise ErrorPuente(f"no encuentro OpenCode en {opencode}: indícalo con --opencode")
     clave = leer_o_crear_clave(base)
     version = subprocess.run([programa, "--version"], capture_output=True, text=True, check=False,
-                             env=entorno_opencode(base, clave, revisor_como_variable())).stdout.strip()
+                             env=entorno_opencode(base / "version", clave, revisor_como_variable())).stdout.strip()
     if not version.startswith("1.19."):
         raise ErrorPuente(f"este OpenCode es «{version or '?'}» y el capataz necesita 1.19.x (usa --opencode)")
 
@@ -180,7 +180,8 @@ def correr(base: Path, llave: Path, destino: str, opencode: str) -> int:
             archivos.append(registro)
             procesos.append(subprocess.Popen(
                 [programa, "serve", "--hostname", "127.0.0.1", "--port", str(PUERTOS[rol][0])], cwd=carpeta,
-                env=entorno_opencode(base, clave, permiso), stdout=registro, stderr=subprocess.STDOUT))
+                env=entorno_opencode(base / rol, clave, permiso),  # datos aparte: juntos chocan
+                stdout=registro, stderr=subprocess.STDOUT))
         for rol, p in zip(("worker", "revisor"), procesos):
             cliente = ClienteOpenCode(f"http://127.0.0.1:{PUERTOS[rol][0]}", clave)
             for _ in range(60):
