@@ -2,9 +2,49 @@
 
 Programa de control sin IA para repartir un lote de tareas entre agentes OpenCode, con pruebas y revisión humana antes de integrar. Python 3.11+, solo biblioteca estándar.
 
-## Estado
+## Qué es
 
-Pasos 1 a 5 de 6: validación de la ficha, las reglas y el paquete del lote (`validar`), medición de la cuota de Claude Code (`medir`) compuerta de integridad de pruebas (`compuerta`) el cliente de OpenCode (`opencode`, `permisos`) el revisor (`revisar`) y, en el paso 5, el director de lote (`lote`, `informe`). Todavía no habla con OpenCode, Claude ni GitHub.
+Tú pides funciones en lenguaje normal. Claude Code escribe el plan del lote (una sola sesión), agentes gratuitos de OpenCode implementan y revisan cada tarea en una Raspberry Pi, y tú fusionas por PR. El capataz es el programa que reparte, comprueba y anota; no usa IA.
+
+```
+laptop:  funciones.txt -> lider pedido -> Claude Code -> lotes/L-001 -> PR (tú)
+Pi:      lanzar.sh -> worker -> pruebas -> revisor -> rama lote-L-001 -> aviso por Telegram -> PR (tú)
+```
+
+Uso diario: [El líder](#el-líder-de-tus-funciones-a-un-lote-paso-6g). Instalación: [en una Pi](#instalación-en-una-pi). Cambiar de agente: [alta y baja](#alta-y-baja-de-un-agente).
+
+## Instalación en una Pi
+
+**Sin probar de principio a fin.** La Pi actual se montó paso a paso; lo único hecho para repetirse con un comando es el alta del worker y el arranque automático. Antes de eso hacen falta, una sola vez:
+
+1. OpenCode instalado en la cuenta de administrador (`~/.opencode/bin/opencode`).
+2. Usuario `capataz` sin sudo (`sudo useradd -m -s /bin/bash capataz`) y este repositorio clonado en `~capataz/capataz` con una *deploy key* de solo lectura.
+3. El proyecto clonado en `~capataz/gastos-lote`.
+4. Llave de escritura del proyecto en `~capataz/.ssh/gastos_exp_escritura` y `main` protegida (ver [paso 6d](#subir-la-rama-del-lote-a-github-paso-6d)).
+5. En `~capataz/.config/capataz/`, cada archivo con permisos 600: `opencode_clave` (clave del servidor del revisor, cualquier texto largo al azar), `telegram_token` y `telegram_chat_id`.
+
+Después, como administrador:
+
+```
+sudo sh /home/capataz/capataz/scripts/pi/alta_worker.sh
+```
+
+Los nombres `capataz`, `worker`, `revisor`, `gastos-lote` y `gastos-exp` están fijos en los scripts: para otro proyecto hay que cambiarlos.
+
+## Alta y baja de un agente
+
+**Worker de la Pi.** El alta crea el usuario sin llaves, copia OpenCode, prepara pytest, limita sudo, genera su clave, instala los servicios y comprueba que funcione. Repetirla no daña nada.
+
+```
+sudo sh /home/capataz/capataz/scripts/pi/alta_worker.sh
+sudo sh /home/capataz/capataz/scripts/pi/baja_worker.sh --confirmar   # borra el worker
+```
+
+La baja no toca `capataz`, las pizarras, las llaves de GitHub ni Telegram, y no hace nada si hay un lote pendiente.
+
+**Modelo nuevo.** Añadir su `[[modelo]]` en `ejemplos/pi/ficha.toml` (aprobado, rol, grupo de cupo) y su nombre en `scripts/pi/lanzar.sh`; después `capataz comprobar`.
+
+**Un segundo agente** (otra máquina u otro worker en paralelo) todavía no se puede: el director corre un solo worker y un revisor. Requiere código.
 
 ## Uso
 
@@ -63,7 +103,7 @@ python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
 
 Corre las tareas una a una: carpeta del worker limpia (copia de la versión de partida **sin `.git`**, con archivos 666 y carpetas 777 para que el worker, que es otro usuario, pueda editarlos; la carpeta padre limita quién entra y el servidor del worker corre con `umask 000` para que el capataz pueda borrar lo que él crea), worker, cambios recogidos comparando archivos (nunca se corre git dentro de esa carpeta; enlaces simbólicos, archivos enormes y `opencode.json` se rechazan), commit en una rama temporal, compuerta y revisor. Si aprueba, la rama `lote-<id>` avanza; si no, el worker reintenta con el motivo y al llegar a `fallos_para_escalar` la tarea queda ESCALADA y las que dependen de ella, bloqueadas. Si el revisor se cuelga, se prueba con el siguiente `--modelo-revisor`. Si el worker queda mudo (sin actividad) y hay `--modelo-respaldo` (aprobado para worker en la ficha y de otro grupo de cupo), la tarea vuelve a empezar desde cero con ese modelo sin contar como fallo, y el resto del lote sigue con él; el modelo usado queda anotado por tarea en la pizarra y en el informe. Un límite de cupo pausa el lote (salida 3).
 
-Cada paso se anota en `estado.json` y `registro.jsonl` de la pizarra antes de actuar. Si se corta, al relanzar el mismo comando un intento a medias se repite sin contarlo como fallo y una aprobación sin integrar se integra. `informe.md` y `plan.md` salen de esos archivos. Todavía no sube nada a GitHub (paso 6). Probado con clientes falsos; la aceptación real es correr un lote en la Pi con un apagón forzado.
+Cada paso se anota en `estado.json` y `registro.jsonl` de la pizarra antes de actuar. Si se corta, al relanzar el mismo comando un intento a medias se repite sin contarlo como fallo y una aprobación sin integrar se integra. `informe.md` y `plan.md` salen de esos archivos. Probado en la Pi, incluido un reinicio a mitad de un lote.
 
 ## Ejemplos
 
@@ -92,18 +132,9 @@ Tras un corte (por ejemplo `kill -9`), `lote` cancela la sesión que el worker t
 
 El código que escribe el modelo y sus pruebas no deben correr con un usuario que tenga llaves. Con `usuario_pruebas = "worker"` en `[worker]` de `reglas.toml` (o `--usuario-pruebas worker` en `compuerta` y `revisar`), la compuerta y el revisor corren pytest con `sudo -n -u worker -- PYTHON -B -m pytest ...`. Las carpetas temporales se abren (777) para ese usuario. Si se pasa del tiempo, se manda SIGTERM a `sudo`, que lo reenvía; el SIGKILL no llega a un proceso de otro usuario.
 
-Montaje en la Pi (una vez, como ckomiya con sudo):
+El montaje lo hace `scripts/pi/alta_worker.sh` (ver [alta y baja](#alta-y-baja-de-un-agente)).
 
-```
-sudo useradd -m -s /bin/bash worker && sudo passwd -l worker          # sin contraseña, sin sudo, home 700
-sudo install -D -m 755 ~/.opencode/bin/opencode /opt/opencode/bin/opencode   # copia legible por worker
-sudo python3 -m venv /srv/venv-worker && sudo /srv/venv-worker/bin/pip install pytest   # intérprete de pruebas
-echo 'capataz ALL=(worker) NOPASSWD: /srv/venv-worker/bin/python' | sudo tee /etc/sudoers.d/capataz-worker
-sudo chmod 440 /etc/sudoers.d/capataz-worker && sudo visudo -c
-sudo -u capataz sh -c 'umask 077; python3 -c "import secrets;print(secrets.token_urlsafe(32))" > ~/.config/capataz/opencode_clave_worker'
-```
-
-`sudoers` solo deja a `capataz` usar ese intérprete como `worker`, nada más. El worker usa su propia clave de OpenCode (`opencode_clave_worker`), distinta de la del revisor, porque el código del modelo puede leer el entorno del servidor del worker. Pasar `--python /srv/venv-worker/bin/python` (el intérprete de `capataz` está en un home privado que `worker` no puede leer). `scripts/pi/srv.sh worker` arranca el servidor como `worker`.
+`sudoers` solo deja a `capataz` usar ese intérprete como `worker`, nada más. El worker usa su propia clave de OpenCode (`opencode_clave_worker`), distinta de la del revisor, porque el código del modelo puede leer el entorno del servidor del worker. Pasar `--python /srv/venv-worker/bin/python` (el intérprete de `capataz` está en un home privado que `worker` no puede leer). Los servidores los arranca systemd (paso 6f); `scripts/pi/srv.sh` queda para pruebas a mano.
 
 
 ### Subir la rama del lote a GitHub (paso 6d)
@@ -129,7 +160,7 @@ Probar sin gastar cupo: `capataz avisar --probar --ficha F [--pizarra P] [--espe
 
 El lote lo lanza Chris; si la Pi se reinicia o se corta la luz, se retoma solo. Los dos `opencode serve` solo están encendidos mientras hay un lote (incluidas las 6 horas de espera de uno pausado).
 
-Instalar (una vez, como ckomiya, después del paso 6c y con los servidores de tmux apagados):
+Lo instala `alta_worker.sh`. Para instalar solo esta parte (como ckomiya, con los servidores de tmux apagados):
 
 ```
 sudo sh /home/capataz/capataz/scripts/pi/systemd/instalar.sh
