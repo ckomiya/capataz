@@ -310,6 +310,7 @@ class Lote:
             self.p.guardar()  # antes de actuar
             self.p.anotar("tarea_lanzada", tarea=tarea.id, intento=intento, modelo=modelo)
 
+            trabajo.liberar(c.trabajo, c.usuario_pruebas, c.python)  # restos cerrados de un intento anterior
             trabajo.preparar(c.trabajo, c.repo, base)
             motivo_prev = t["fallos"][-1] if t["fallos"] else ""
             def guardar_sesion(sid, t=t, tarea=tarea):  # antes de mandar la tarea: si hay corte, se sabrá cuál cancelar
@@ -332,6 +333,7 @@ class Lote:
                 self._fallo(tarea, t, f"el worker no terminó ({r.estado}): {r.motivo}")
                 continue
 
+            trabajo.liberar(c.trabajo, c.usuario_pruebas, c.python)
             cambios, sha = trabajo.confirmar(c.repo, base, c.trabajo, rama_tmp, f"{tarea.id} (intento {intento})")
             if cambios.rechazos:
                 self._fallo(tarea, t, "cambios no aceptados: " + "; ".join(cambios.rechazos))

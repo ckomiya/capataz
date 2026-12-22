@@ -11,6 +11,7 @@ import hashlib
 import os
 import shutil
 import stat
+import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -42,6 +43,36 @@ class Cambios:
     @property
     def archivos(self) -> list[str]:
         return sorted(self.agregados + self.modificados + self.borrados)
+
+
+# Corre como el usuario del worker: abre lo que él creó (p. ej. un --basetemp de pytest, que nace 700).
+LIBERAR = """
+import os, stat, sys
+for raiz, dirs, archivos in os.walk(sys.argv[1]):
+    for nombre in dirs + archivos:
+        ruta = os.path.join(raiz, nombre)
+        try:
+            e = os.lstat(ruta)
+            if e.st_uid == os.getuid() and not stat.S_ISLNK(e.st_mode):
+                os.chmod(ruta, stat.S_IMODE(e.st_mode) | (0o777 if stat.S_ISDIR(e.st_mode) else 0o666))
+        except OSError:
+            pass
+"""
+
+
+def liberar(carpeta: Path, usuario: str | None, python: str | None) -> None:
+    """Da al capataz acceso a lo que el worker dejó cerrado en su carpeta, para poder leerlo y borrarlo.
+
+    Usa el mismo permiso de sudo que las pruebas (solo ese intérprete, como ese usuario). Sin usuario aparte no
+    hace falta. Si falla no dice nada: el error saldrá al leer o borrar la carpeta.
+    """
+    if not (usuario and python and carpeta.is_dir()):
+        return
+    try:
+        subprocess.run(["sudo", "-n", "-u", usuario, "--", python, "-I", "-B", "-c", LIBERAR, str(carpeta.resolve())],
+                       cwd="/", capture_output=True, check=False, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def vaciar(carpeta: Path) -> None:
