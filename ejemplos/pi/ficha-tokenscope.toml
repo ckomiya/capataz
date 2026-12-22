@@ -1,0 +1,64 @@
+# Ficha de TokenScope en la Pi. Usa los mismos agentes y modelos que ficha.toml: si cambian allá, cambiarlos aquí.
+[proyecto]
+nombre = "tokenscope"
+etapa = "crecimiento"         # mvp | crecimiento | mantenimiento
+criticidad = "prototipo"      # prototipo | critico
+prioridad = "cuota"           # cuota | rapidez
+cuota_max_lote = 200000       # tokens ponderados de Claude por lote
+proveedores_permitidos = ["opencode"]
+rama_principal = "master"
+hogar_control = "pi"          # máquina donde vive el capataz
+remoto = "git@github.com:ckomiya/tokenscope.git"
+clon = "~/tokenscope-lote"    # copia del proyecto en la cuenta capataz
+clave_ssh_archivo = "~/.ssh/tokenscope_escritura"   # la ruta, nunca la llave
+
+[[maquina]]
+nombre = "pi"
+sistema = "linux"
+ram_gb = 16
+ram_libre_gb = 12
+disco_libre_gb = 40
+disponibilidad = "siempre"
+
+[[agente]]
+nombre = "pi-worker"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4096"
+clave_api_archivo = "~/.config/capataz/opencode_clave_worker"   # clave propia: el worker no debe conocer la del revisor
+carpeta_trabajo = "/srv/trabajo-worker"
+version_opencode = "1.19.6"
+
+
+[[agente]]
+nombre = "pi-revisor"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4097"
+clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "1.19.6"
+
+
+[[modelo]]
+id = "opencode/deepseek-v4.1-flash-free"
+grupo_cupo = "zen-gratis-1"
+gratuito = true
+aprobado = true
+roles = ["worker", "revisor"]
+
+[[modelo]]
+id = "opencode/subq-savant-1.4-free"
+grupo_cupo = "zen-gratis-2"
+gratuito = true
+aprobado = true
+roles = ["revisor", "worker"]
+
+[avisos]
+canal = "telegram"
+token_archivo = "~/.config/capataz/telegram_token"
+chat_id_archivo = "~/.config/capataz/telegram_chat_id"   # el número de tu chat con el bot; solo ese chat manda

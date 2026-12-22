@@ -193,14 +193,16 @@ def _lider_cmd(a, p) -> int:
             print(f"Sesión {', '.join(nota['sesiones'])}: {nota['ponderado']:,} tokens ponderados")
             print(f"Guardado en {ruta}" + ("" if a.sin_subir else " y subido"))
             return 0
+        ficha = a.ficha or capataz / "ejemplos" / "pi" / "ficha.toml"
+        if not ficha.is_file():
+            raise _lider.ErrorLider(f"no existe la ficha {ficha}")
         if a.objetivo == "pedido":
             if not a.funciones:
                 p.error("lider pedido necesita --funciones")
-            ficha = a.ficha or capataz / "ejemplos" / "pi" / "ficha.toml"
             texto = _lider.pedido(a.funciones, a.proyecto, ficha, a.reglas or ficha.parent / "reglas.toml",
                                   a.id_lote, capataz)
         else:
-            texto = _lider.cierre(a.proyecto, a.id_lote, a.pizarra)
+            texto = _lider.cierre(a.proyecto, a.id_lote, a.pizarra, _rama_principal(ficha))
         if a.salida:
             a.salida.write_text(texto, encoding="utf-8-sig")
             print(f"Pedido escrito en {a.salida.resolve()}: ábrelo, cópialo y pégalo en una sesión nueva de Claude Code")

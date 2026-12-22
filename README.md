@@ -44,7 +44,25 @@ Después, como administrador:
 sudo sh /home/capataz/capataz/scripts/pi/alta_worker.sh
 ```
 
-Los nombres `capataz`, `worker`, `revisor`, `gastos-lote` y `gastos-exp` están fijos en los scripts: para otro proyecto hay que cambiarlos.
+Los usuarios `capataz`, `worker` y `revisor` están fijos en los scripts. El proyecto no: sale de la ficha (ver abajo).
+
+## Otro proyecto
+
+Cada proyecto tiene su ficha. `ejemplos/pi/ficha.toml` es la de gastos-exp y `ejemplos/pi/ficha-tokenscope.toml` la de TokenScope. En `[proyecto]` van `remoto`, `rama_principal`, `clon` (la copia que usa el capataz) y `clave_ssh_archivo` (la ruta de la llave, nunca la llave). Los agentes y modelos se repiten en cada ficha y deben coincidir.
+
+Una vez por proyecto, en la Pi:
+
+1. Una llave de escritura propia para ese repositorio (GitHub no deja repetir una *deploy key* en dos repositorios) y la rama principal protegida, como en el [paso 6d](#subir-la-rama-del-lote-a-github-paso-6d).
+2. El proyecto clonado por `capataz` en la carpeta que dice `clon`.
+3. Si sus pruebas usan otros paquetes, sumarlos al entorno del worker: `sudo sh alta_worker.sh fastapi uvicorn httpx`. El entorno es uno solo para todos los proyectos.
+
+Después, los comandos de siempre con su ficha: `lider pedido` y `lider cierre` con `--ficha ejemplos/pi/ficha-tokenscope.toml`, y para lanzar:
+
+```
+sudo -iu capataz sh -c 'FICHA=ejemplos/pi/ficha-tokenscope.toml SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh ~/pizarra-tokenscope-L-001 L-001'
+```
+
+Solo sirve para proyectos en Python con pytest.
 
 ## Alta y baja de un agente
 

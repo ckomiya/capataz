@@ -8,6 +8,9 @@ cuota_max_lote = 200000       # tokens ponderados de Claude por lote
 proveedores_permitidos = ["opencode"]
 rama_principal = "main"
 hogar_control = "pi"          # máquina donde vive el capataz
+remoto = "git@github.com:ckomiya/gastos-exp.git"
+clon = "~/gastos-lote"        # copia del proyecto en la cuenta capataz
+clave_ssh_archivo = "~/.ssh/gastos_exp_escritura"   # la ruta, nunca la llave
 
 [[maquina]]
 nombre = "pi"
