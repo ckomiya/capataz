@@ -1,0 +1,18 @@
+[Unit]
+Description=opencode serve del worker (capataz)
+# Solo vive mientras haya un lote que lo pida (F4)
+StopWhenUnneeded=yes
+
+[Service]
+User=worker
+Group=worker
+WorkingDirectory=/srv/trabajo-worker
+# Clave del servidor y permisos: archivo de root (600) que escribe instalar.sh
+EnvironmentFile=/etc/capataz/worker.env
+Environment=HOME=/home/worker
+Environment=PATH=/srv/venv-worker/bin:/usr/local/bin:/usr/bin:/bin
+UMask=0000
+ExecStart=/opt/opencode/bin/opencode serve --hostname 127.0.0.1 --port 4096
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes

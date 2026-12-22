@@ -37,7 +37,7 @@ roles = ["revisor"]
 estado = "activo"
 api = "http://127.0.0.1:4097"
 clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
-carpeta_trabajo = "/home/ckomiya/revisor-trabajo"
+carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
 
 

@@ -123,3 +123,27 @@ Con `[avisos] canal = "telegram"`, `token_archivo` y el chat de Chris (`chat_id 
 - Un fallo de Telegram se anota (`aviso_fallido`) y nunca cambia el resultado del lote. El token se lee del archivo en cada llamada, no se imprime ni se guarda, y los errores no llevan la dirección que lo contiene. `--sin-avisos` apaga todo.
 
 Probar sin gastar cupo: `capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]` manda un mensaje con los tres botones y muestra qué tocaste. Si Telegram no está disponible mientras un lote espera, `capataz responder --pizarra P --pregunta N --respuesta esperar|otro_modelo|parar` deja la respuesta en `respuestas.jsonl` y el lote la lee.
+
+
+### Arranque automático en la Pi (paso 6f)
+
+El lote lo lanza Chris; si la Pi se reinicia o se corta la luz, se retoma solo. Los dos `opencode serve` solo están encendidos mientras hay un lote (incluidas las 6 horas de espera de uno pausado).
+
+Instalar (una vez, como ckomiya, después del paso 6c y con los servidores de tmux apagados):
+
+```
+sudo sh /home/capataz/capataz/scripts/pi/systemd/instalar.sh
+```
+
+Crea el usuario `revisor` (sin contraseña ni sudo), `/srv/revisor-trabajo`, los archivos de claves `/etc/capataz/*.env` (root, 600) y cuatro unidades: `opencode-worker`, `opencode-revisor`, `capataz-lote.service` y `capataz-lote.path`. No imprime claves. Si cambia una clave o los permisos, se vuelve a correr.
+
+Lanzar y mirar:
+
+```
+sudo -iu capataz sh -c 'SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh ~/pizarra-1'
+journalctl -u capataz-lote -f
+```
+
+`lanzar.sh` deja `~capataz/trabajo-pendiente.json` con los argumentos de `lote`; `capataz-lote.path` arranca `capataz servicio` cuando el archivo existe, también al encender. Terminado, el archivo queda como `.hecho`; parado desde Telegram, `.parado`; abandonado por un error, `.fallido` (con aviso). Tras una pausa por cupo reintenta cada 6 horas; si un servidor no responde o no hay red, a los pocos segundos y hasta unos 18 minutos.
+
+Cancelar un lote: primero borrar `~capataz/trabajo-pendiente.json` y luego `sudo systemctl stop capataz-lote` (en el otro orden, systemd lo vuelve a arrancar).
