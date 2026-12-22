@@ -106,7 +106,7 @@ def test_reglas_faltan_secciones_y_valores(orquesta):
 
 def test_reglas_frases_vacias(orquesta):
     f = orquesta / "reglas.toml"
-    _cambiar(f, 'frases = ["Free limit reached", "You\'ve used today\'s free messages"]', "frases = []")
+    _cambiar(f, 'frases = ["Free limit reached", "You\'ve used today\'s free messages", "Free usage limit reached", "Free usage exceeded"]', "frases = []")
     assert "al menos una frase" in _errores(validar_reglas(f))
 
 

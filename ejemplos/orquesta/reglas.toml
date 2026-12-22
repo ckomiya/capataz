@@ -13,7 +13,7 @@ defectos_a_main = 1
 fallos_para_escalar = 2
 
 [cupo]
-frases = ["Free limit reached", "You've used today's free messages"]
+frases = ["Free limit reached", "You've used today's free messages", "Free usage limit reached", "Free usage exceeded"]
 
 [worker]
 # Patrones de bash que OpenCode deja pasar (se aplicarán en el paso 4).

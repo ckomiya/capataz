@@ -17,6 +17,8 @@ from urllib.parse import urlsplit
 
 HOSTS_LOCALES = ("127.0.0.1", "localhost", "::1")
 INACTIVA = ("idle", "done", "completed")
+# Motivos de reintento de OpenCode que son un límite de cupo (session/retry.ts de OpenCode 1.19.6)
+REINTENTO_POR_CUPO = ("free_tier_limit", "account_rate_limit")
 
 
 class ErrorApi(Exception):
@@ -198,17 +200,21 @@ class ClienteOpenCode:
         cuerpo = {"model": {"providerID": prov, "modelID": mod}, "parts": [{"type": "text", "text": texto}]}
         return self.pedir("POST", f"/session/{sid}/prompt_async", cuerpo)
 
-    def ocupada(self, sid: str):
-        """True si trabaja, False si está quieta, None si no se entiende la respuesta."""
+    def estado_de(self, sid: str):
+        """(ocupada, entrada de /session/status). `ocupada` es None si no se entiende la respuesta."""
         codigo, texto = self.pedir("GET", "/session/status", espera=10)
         d = a_json(texto)
         if codigo != 200 or not isinstance(d, dict):
-            return None
+            return None, None
         v = d.get(sid)
         if v is None:
-            return False
+            return False, None
         tipo = v.get("type") if isinstance(v, dict) else v
-        return str(tipo).lower() not in INACTIVA
+        return str(tipo).lower() not in INACTIVA, v
+
+    def ocupada(self, sid: str):
+        """True si trabaja, False si está quieta, None si no se entiende la respuesta."""
+        return self.estado_de(sid)[0]
 
     def mensajes(self, sid: str) -> str:
         codigo, texto = self.pedir("GET", f"/session/{sid}/message", espera=15)
@@ -260,7 +266,14 @@ class ClienteOpenCode:
             h = hashlib.sha256(crudo.encode()).hexdigest()
             if h != huella:
                 huella, ultimo_cambio = h, ahora
-            oc = self.ocupada(sid)
+            oc, entrada = self.estado_de(sid)
+            # Sin cupo, OpenCode no escribe ningún mensaje: reintenta callado y solo lo dice en el estado.
+            if isinstance(entrada, dict) and entrada.get("type") == "retry":
+                accion = entrada.get("action")
+                accion = accion if isinstance(accion, dict) else {}
+                if accion.get("reason") in REINTENTO_POR_CUPO or hay_cupo(json.dumps(entrada, ensure_ascii=False)):
+                    return cierre("limite_cupo", "OpenCode avisó de un límite de cupo: "
+                                  f"{str(entrada.get('message'))[:200]}", crudo, abortar=True)
             vio_ocupada = vio_ocupada or bool(oc)
             if oc is False:  # volver a leer: el último mensaje pudo llegar justo después de la lectura anterior
                 crudo = self.mensajes(sid)

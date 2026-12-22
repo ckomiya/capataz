@@ -39,6 +39,7 @@ class Falso:
         self.guion, self.consultas, self.abortos, self.pedidos = guion, 0, 0, []
         self.sigue_ocupada_tras_abort = False
         self.rechaza = False
+        self.reintento = None
         self.version_dice = "1.19.6"
         falso = self
 
@@ -73,7 +74,8 @@ class Falso:
                 if self.path == "/session/status":
                     falso.consultas += 1
                     ocupada = falso.estado_ocupada()
-                    return self._enviar(200, {"s1": {"type": "busy"}} if ocupada else {})
+                    estado = falso.reintento if falso.reintento else {"type": "busy"}
+                    return self._enviar(200, {"s1": estado} if ocupada else {})
                 if self.path == "/session/s1/message":
                     return self._enviar(200, falso.mensajes())
                 self._enviar(404, {})
@@ -110,7 +112,7 @@ class Falso:
     def mensajes(self):
         if self.guion == "responde":
             return [msg("hecho")] if self.consultas > 3 else [msg("")]
-        if self.guion == "cuelga":
+        if self.guion in ("cuelga", "reintenta"):
             return [msg("")]
         if self.guion == "avanza":  # trabaja siempre y cambia siempre: solo corta el reloj total
             return [msg("x" * self.consultas)]
@@ -367,3 +369,28 @@ def test_sumar_tokens():
     assert sumar_tokens(None, None) is None
     assert sumar_tokens(None, {"entrada": 3}) == {"entrada": 3}
     assert sumar_tokens({"entrada": 3, "salida": 1}, {"entrada": 4}) == {"entrada": 7, "salida": 1}
+
+
+def _reintento(mensaje, **accion):
+    d = {"type": "retry", "attempt": 1, "message": mensaje, "next": 1}
+    return {**d, "action": accion} if accion else d
+
+
+@pytest.mark.parametrize("reintento", [
+    _reintento("Free usage exceeded, subscribe to Go", reason="free_tier_limit", title="Free limit reached"),
+    _reintento("texto nuevo que no conocemos", reason="account_rate_limit"),
+    _reintento("Free usage limit reached. Free models work in OpenCode"),
+])
+def test_sin_cupo_opencode_reintenta_callado_y_se_pausa_enseguida(falso, reintento):
+    falso.guion, falso.reintento = "reintenta", reintento
+    frases = ["Free usage limit reached"]
+    r = cliente(falso)[0].correr_tarea("hola", "opencode/grande", Limites(total_s=900, inactividad_s=300), frases)
+    assert r.estado == "limite_cupo" and not r.es_fallo and r.segundos < 30
+    assert falso.abortos == 1 and r.quieta_tras_abort is True
+
+
+def test_un_reintento_pasajero_no_es_cupo(falso):
+    falso.guion, falso.reintento = "reintenta", _reintento("Too Many Requests")
+    r = cliente(falso)[0].correr_tarea("hola", "opencode/grande", Limites(total_s=900, inactividad_s=60),
+                                             ["Free usage limit reached"])
+    assert r.estado == "sin_actividad"
