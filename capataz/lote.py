@@ -12,7 +12,9 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,7 +23,7 @@ from . import avisos as _avisos
 from . import repo as git
 from . import revisor as _revisor
 from . import trabajo
-from .opencode_api import Limites, sumar_tokens, tokens_de
+from .opencode_api import ErrorApi, Limites, sumar_tokens, tokens_de
 from .paquete import TareaLote
 
 PENDIENTE, EN_CURSO, SIN_INTEGRAR, APROBADA, ESCALADA, BLOQUEADA = (
@@ -72,6 +74,14 @@ class Pizarra:
 
 
 @dataclass
+class Agente:
+    """Un OpenCode que puede hacer de worker o de revisor. Con `transporte` está en otra máquina (puente)."""
+    nombre: str
+    cliente: object
+    transporte: object | None = None
+
+
+@dataclass
 class Config:
     repo: Path                       # copia propia del capataz (donde viven las ramas)
     trabajo: Path                    # carpeta del worker
@@ -101,6 +111,9 @@ class Config:
     agentes: list[dict] = field(default_factory=list)  # quién hace qué y dónde, según la ficha; solo para mostrarlo
     reloj: object = time.monotonic   # se pueden sustituir en pruebas
     dormir: object = time.sleep
+    # En orden de preferencia. Vacías: solo `worker` y `revisor`.
+    workers: list[Agente] = field(default_factory=list)
+    revisores: list[Agente] = field(default_factory=list)
 
 
 def _leer_registro(ruta: Path) -> list[dict]:
@@ -127,6 +140,34 @@ class Lote:
     def __init__(self, cfg: Config, id_lote: str, texto_lote: str, tareas: list[TareaLote], pizarra: Pizarra):
         self.cfg, self.id, self.texto, self.tareas, self.p = cfg, id_lote, texto_lote, tareas, pizarra
         self.rama = f"lote-{id_lote}"
+        self.agentes = {"worker": cfg.workers or [Agente("worker", cfg.worker)],
+                        "revisor": cfg.revisores or [Agente("revisor", cfg.revisor)]}
+        self._fuera: dict = {"worker": {}, "revisor": {}}  # índice -> motivo; solo dura esta corrida
+
+    # --- respaldo entre máquinas ------------------------------------------
+    def _agente(self, quien: str) -> Agente:
+        """El primero de la lista que no se haya descartado (si no queda ninguno, el último)."""
+        lista = self.agentes[quien]
+        return next((a for i, a in enumerate(lista) if i not in self._fuera[quien]), lista[-1])
+
+    def _cambiar(self, quien: str, tarea: TareaLote, motivo: str, por_cupo: bool = False) -> bool:
+        """Descarta el agente actual por lo que queda de la corrida. False si no hay otro."""
+        lista = self.agentes[quien]
+        actual = self._agente(quien)
+        self._fuera[quien][lista.index(actual)] = "cupo" if por_cupo else "sin_conexion"
+        if len(self._fuera[quien]) >= len(lista):
+            return False
+        nuevo = self._agente(quien)
+        self.p.estado[f"agente_{quien}"] = nuevo.nombre
+        self.p.guardar()
+        self.p.anotar("agente_cambiado", quien=quien, tarea=tarea.id, de=actual.nombre, a=nuevo.nombre,
+                      motivo=motivo[:200])
+        causa = "sin cupo" if por_cupo else "no responde"
+        self._avisar(f"Lote {self.id}: el {quien} {actual.nombre} {causa}. Sigo con {nuevo.nombre}.")
+        return True
+
+    def _hubo_cupo(self, quien: str) -> bool:
+        return "cupo" in self._fuera[quien].values()
 
     # --- arranque ------------------------------------------------------------
     def iniciar(self) -> None:
@@ -169,6 +210,9 @@ class Lote:
         """Devuelve 'terminado' o 'pausado'."""
         self.iniciar()
         self.p.estado["pausa"] = None
+        self._fuera = {"worker": {}, "revisor": {}}  # en cada corrida se prueba otra vez desde el primero
+        for quien in ("worker", "revisor"):
+            self.p.estado[f"agente_{quien}"] = self.agentes[quien][0].nombre
         for tarea in self.tareas:
             t = self._t(tarea.id)
             if t["estado"] in TERMINALES:
@@ -298,12 +342,30 @@ class Lote:
         sid = t.get("sesion_worker")
         if not sid:
             return True
-        quieta = self.cfg.worker.abortar(sid)
+        lista = self.agentes["worker"]
+        dueno = next((a for a in lista if a.nombre == t.get("agente_worker")), lista[0])
+        quieta = dueno.cliente.abortar(sid)
         self.p.anotar("sesion_vieja_cancelada", tarea=tarea.id, sesion=sid, quieta=quieta)
         if quieta:
             t["sesion_worker"] = None
             self.p.guardar()
-        return quieta
+            return True
+        # No se pudo confirmar. Solo es seguro seguir con otro si no comparten carpeta en esta máquina.
+        if dueno.transporte is None:
+            fuera = [i for i, a in enumerate(lista) if a.transporte is None]  # todos los locales
+            if len(fuera) == len(lista):
+                return False
+        else:
+            fuera = [lista.index(dueno)]
+            if len(lista) == 1:
+                return False
+        for i in fuera:
+            self._fuera["worker"][i] = "sin_conexion"
+        self.p.estado["agente_worker"] = self._agente("worker").nombre
+        self.p.guardar()
+        self.p.anotar("agente_cambiado", quien="worker", tarea=tarea.id, de=dueno.nombre,
+                      a=self.p.estado["agente_worker"], motivo="su sesión anterior no se pudo cancelar")
+        return True
 
     def _tarea(self, tarea: TareaLote, t: dict) -> str:
         c = self.cfg
@@ -316,39 +378,60 @@ class Lote:
                 if not self._cancelar_sesion_vieja(tarea, t):
                     return self._pausar(tarea, t, "worker", "la sesión anterior del worker sigue ocupada o no se pudo "
                                         "comprobar; no se toca su carpeta hasta que quede quieta", "pausa_sesion_vieja")
+            ag = self._agente("worker")
             modelo = self._modelo_worker()
             t["estado"], t["intentos"], t["modelo_worker"] = EN_CURSO, intento, modelo
+            t["agente_worker"] = ag.nombre
             self.p.guardar()  # antes de actuar
-            self.p.anotar("tarea_lanzada", tarea=tarea.id, intento=intento, modelo=modelo)
+            self.p.anotar("tarea_lanzada", tarea=tarea.id, intento=intento, modelo=modelo, agente=ag.nombre)
 
-            trabajo.liberar(c.trabajo, c.usuario_pruebas, c.python)  # restos cerrados de un intento anterior
-            trabajo.preparar(c.trabajo, c.repo, base)
             motivo_prev = t["fallos"][-1] if t["fallos"] else ""
             def guardar_sesion(sid, t=t, tarea=tarea):  # antes de mandar la tarea: si hay corte, se sabrá cuál cancelar
                 t["sesion_worker"] = sid
                 self.p.guardar()
                 self.p.anotar("sesion_worker", tarea=tarea.id, sesion=sid)
 
-            r = c.worker.correr_tarea(prompt_worker(self.texto, tarea, intento, motivo_prev), modelo,
-                                      c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}",
-                                      al_abrir=guardar_sesion)
-            if r.quieta_tras_abort is not False:
-                t["sesion_worker"] = None  # terminó, o se canceló y quedó quieta; si sigue ocupada se cancela al volver
-            t["segundos_worker"] = round(t["segundos_worker"] + r.segundos, 1)
-            tokens = tokens_de(r.mensajes)
-            t["tokens_worker"] = sumar_tokens(t.get("tokens_worker"), tokens)
-            self.p.anotar("worker_termino", tarea=tarea.id, estado=r.estado, segundos=r.segundos, modelo=modelo,
-                          tokens=tokens)
-            if r.estado == "limite_cupo":
-                return self._pausar(tarea, t, "worker", r.motivo)
-            if r.estado == "sin_actividad" and self._pasar_al_respaldo(tarea, t, modelo, r.motivo):
-                continue  # el mismo intento vuelve a empezar desde cero con el modelo de respaldo
-            if r.es_fallo:
-                self._fallo(tarea, t, f"el worker no terminó ({r.estado}): {r.motivo}")
-                continue
+            with self._carpeta_de(ag) as carpeta:
+                trabajo.preparar(carpeta, c.repo, base)
+                try:
+                    enviados = ag.transporte.enviar(carpeta) if ag.transporte else None
+                    r = ag.cliente.correr_tarea(prompt_worker(self.texto, tarea, intento, motivo_prev), modelo,
+                                                c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}",
+                                                al_abrir=guardar_sesion)
+                    if r.quieta_tras_abort is not False:
+                        t["sesion_worker"] = None  # terminó, o se canceló y quedó quieta; si sigue ocupada se cancela al volver
+                    t["segundos_worker"] = round(t["segundos_worker"] + r.segundos, 1)
+                    tokens = tokens_de(r.mensajes)
+                    t["tokens_worker"] = sumar_tokens(t.get("tokens_worker"), tokens)
+                    self.p.anotar("worker_termino", tarea=tarea.id, estado=r.estado, segundos=r.segundos,
+                                  modelo=modelo, agente=ag.nombre, tokens=tokens)
+                    if r.estado == "limite_cupo":
+                        t["estado"] = PENDIENTE
+                        if self._cambiar("worker", tarea, r.motivo, por_cupo=True):
+                            continue  # el mismo intento, desde cero, en la otra máquina
+                        t["estado"] = EN_CURSO
+                        return self._pausar(tarea, t, "worker", r.motivo)
+                    if r.estado == "sin_conexion":
+                        raise ErrorApi(r.motivo)
+                    if r.estado == "sin_actividad" and self._pasar_al_respaldo(tarea, t, modelo, r.motivo):
+                        continue  # el mismo intento vuelve a empezar desde cero con el modelo de respaldo
+                    if r.es_fallo:
+                        self._fallo(tarea, t, f"el worker no terminó ({r.estado}): {r.motivo}")
+                        continue
+                    if ag.transporte:
+                        ag.transporte.recibir(carpeta, enviados)
+                except ErrorApi as e:  # el agente no responde: no es un fallo de la tarea
+                    t["estado"] = PENDIENTE
+                    self.p.guardar()
+                    if self._cambiar("worker", tarea, str(e)):
+                        continue
+                    if self._hubo_cupo("worker"):
+                        return self._pausar(tarea, t, "worker", f"sin cupo, y el respaldo no responde: {e}")
+                    raise
 
-            trabajo.liberar(c.trabajo, c.usuario_pruebas, c.python)
-            cambios, sha = trabajo.confirmar(c.repo, base, c.trabajo, rama_tmp, f"{tarea.id} (intento {intento})")
+                if ag.transporte is None:
+                    trabajo.liberar(c.trabajo, c.usuario_pruebas, c.python)
+                cambios, sha = trabajo.confirmar(c.repo, base, carpeta, rama_tmp, f"{tarea.id} (intento {intento})")
             if cambios.rechazos:
                 self._fallo(tarea, t, "cambios no aceptados: " + "; ".join(cambios.rechazos))
                 continue
@@ -378,6 +461,17 @@ class Lote:
                      f"{len(t['fallos'])} intentos; queda para Claude.")
         return "escalada"
 
+    @contextmanager
+    def _carpeta_de(self, ag: Agente):
+        """La del worker si está en esta máquina; para el puente, una temporal propia (la suya está allá)."""
+        c = self.cfg
+        if ag.transporte is None:
+            trabajo.liberar(c.trabajo, c.usuario_pruebas, c.python)  # restos cerrados de un intento anterior
+            yield c.trabajo
+        else:
+            with tempfile.TemporaryDirectory(prefix="capataz-puente-") as d:
+                yield Path(d)
+
     def _modelo_worker(self) -> str:
         modelos = [self.cfg.modelo_worker, *self.cfg.respaldo_worker]
         return modelos[min(self.p.estado.get("modelo_worker", 0), len(modelos) - 1)]
@@ -398,20 +492,36 @@ class Lote:
         return True
 
     def _revisar(self, tarea: TareaLote, base: str, sha: str):
-        """Revisa con el primer modelo; si se cuelga o no termina, con el siguiente (respaldo)."""
+        """Revisa con el primer modelo; si se cuelga, con el siguiente. Sin cupo o sin respuesta, otra máquina."""
         c = self.cfg
-        rev, tokens = None, None
-        for modelo in c.modelos_revisor[self.p.estado.get("modelo_revisor", 0):]:
-            self.p.anotar("compuerta_iniciada", tarea=tarea.id)
-            rev = c.revisar(c.revisor, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
-                            c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas,
-                            al_revisar=lambda modelo=modelo: self.p.anotar("revisor_lanzado", tarea=tarea.id,
-                                                                           modelo=modelo))
-            rev.tokens = tokens = sumar_tokens(tokens, rev.tokens)
-            if rev.decision != "escalar" or rev.estado_tarea in ("", "terminada"):
-                break
-            self.p.anotar("revisor_sin_respuesta", tarea=tarea.id, modelo=modelo, motivo=rev.motivo[:200])
-        return rev
+        rev, tokens, segundos = None, None, 0.0
+        while True:
+            ag = self._agente("revisor")
+            try:
+                for modelo in c.modelos_revisor[self.p.estado.get("modelo_revisor", 0):]:
+                    self.p.anotar("compuerta_iniciada", tarea=tarea.id)
+                    rev = c.revisar(ag.cliente, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
+                                    c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas,
+                                    al_revisar=lambda modelo=modelo, ag=ag: self.p.anotar(
+                                        "revisor_lanzado", tarea=tarea.id, modelo=modelo, agente=ag.nombre))
+                    rev.tokens = tokens = sumar_tokens(tokens, rev.tokens)
+                    segundos += rev.segundos
+                    rev.segundos = round(segundos, 1)
+                    if rev.decision != "escalar" or rev.estado_tarea in ("", "terminada", "sin_conexion"):
+                        break
+                    self.p.anotar("revisor_sin_respuesta", tarea=tarea.id, modelo=modelo, motivo=rev.motivo[:200])
+                if rev.estado_tarea == "sin_conexion":
+                    raise ErrorApi(rev.motivo)
+            except ErrorApi as e:
+                if self._cambiar("revisor", tarea, str(e)):
+                    continue
+                if self._hubo_cupo("revisor"):
+                    return _revisor.Revision("pausa_cupo", f"sin cupo, y el respaldo no responde: {e}",
+                                             segundos=round(segundos, 1), tokens=tokens)
+                raise
+            if rev.decision == "pausa_cupo" and self._cambiar("revisor", tarea, rev.motivo, por_cupo=True):
+                continue
+            return rev
 
     def _integrar(self, tarea: TareaLote, t: dict) -> None:
         """Avanza la rama del lote al commit aprobado. Repetirlo no cambia nada."""

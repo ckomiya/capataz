@@ -30,11 +30,12 @@ class Limites:
     total_s: float = 1800.0       # worker 30 min, revisor 20 min (reglas.toml)
     inactividad_s: float = 300.0  # sin ninguna novedad de OpenCode
     sondeo_s: float = 3.0
+    sin_conexion_s: float = 90.0  # sin ninguna respuesta del servidor (apagado, suspendido, túnel caído)
 
 
 @dataclass
 class ResultadoTarea:
-    estado: str  # terminada | tiempo_agotado | sin_actividad | error | limite_cupo
+    estado: str  # terminada | tiempo_agotado | sin_actividad | sin_conexion | error | limite_cupo
     segundos: float = 0.0
     motivo: str = ""
     sesion: str | None = None
@@ -133,6 +134,7 @@ class ClienteOpenCode:
     vpn: bool = False
     reloj: object = time.monotonic
     dormir: object = time.sleep
+    sin_red: bool = field(default=False, init=False, repr=False)  # la última llamada no tuvo respuesta
 
     def __post_init__(self):
         self.url = self.url.rstrip("/")
@@ -158,10 +160,13 @@ class ClienteOpenCode:
             req.add_header("Authorization", "Basic " + token)
         try:
             with urllib.request.urlopen(req, timeout=espera) as r:
+                self.sin_red = False
                 return r.status, r.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
+            self.sin_red = False
             return e.code, e.read().decode("utf-8", errors="replace")
         except Exception as e:  # red, tiempo, conexión rechazada
+            self.sin_red = True
             return None, e.__class__.__name__
 
     # --- Llamadas ----------------------------------------------------------
@@ -245,12 +250,15 @@ class ClienteOpenCode:
         if al_abrir:
             al_abrir(sid)
         codigo, cuerpo = self.enviar(sid, modelo, texto)
+        if codigo is None:
+            return ResultadoTarea("sin_conexion", 0.0, "no se pudo enviar la tarea: el servidor no responde", sid,
+                                  quieta_tras_abort=False)
         if codigo not in (200, 202, 204):
             estado = "limite_cupo" if hay_cupo(cuerpo or "") else "error"
             return ResultadoTarea(estado, 0.0, f"no se pudo enviar la tarea (código {codigo})", sid)
 
         inicio = ultimo_cambio = self.reloj()
-        huella, vio_ocupada = "", False
+        huella, vio_ocupada, caido_desde = "", False, None
 
         def cierre(estado, motivo, crudo, abortar=False) -> ResultadoTarea:
             quieta = self.abortar(sid) if abortar else None
@@ -267,6 +275,14 @@ class ClienteOpenCode:
             if h != huella:
                 huella, ultimo_cambio = h, ahora
             oc, entrada = self.estado_de(sid)
+            if self.sin_red:
+                caido_desde = ahora if caido_desde is None else caido_desde
+                if ahora - caido_desde >= lim.sin_conexion_s:  # no se aborta: no hay con quién hablar
+                    return ResultadoTarea("sin_conexion", round(ahora - inicio, 1),
+                                          f"{round(lim.sin_conexion_s)} s sin respuesta del servidor", sid,
+                                          quieta_tras_abort=False)
+                continue
+            caido_desde = None
             # Sin cupo, OpenCode no escribe ningún mensaje: reintenta callado y solo lo dice en el estado.
             if isinstance(entrada, dict) and entrada.get("type") == "retry":
                 accion = entrada.get("action")

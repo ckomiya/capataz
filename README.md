@@ -173,6 +173,25 @@ python3 -m capataz validar ejemplos/orquesta/lotes/L-004 --ficha /tmp/ficha_toke
 python -m pytest -q
 ```
 
+### Respaldo en otra máquina (puente)
+
+Si el OpenCode principal no responde o se queda sin cupo, el capataz sigue con el siguiente de la ficha: el orden de los `[[agente]]` es el orden de preferencia, para worker y para revisor. La tarea empieza de cero en la otra máquina, no cuenta como fallo, y llega un aviso por Telegram. Cada vez que el lote se vuelve a correr se prueba otra vez desde el principal. Hoy solo `ficha-monitor.toml` trae la laptop.
+
+La laptop inicia la conexión; la Pi no recibe acceso a ella. El worker de la laptop solo edita archivos (todo comando está prohibido): las pruebas, la compuerta y los commits siguen en la Pi. Hace falta un OpenCode 1.19.x en la laptop.
+
+Una sola vez, en la laptop (PowerShell, dentro de la carpeta de capataz):
+
+    npm.cmd install --prefix C:\exp\oc-1196 opencode-ai@1.19.6
+    python -m capataz puente preparar
+
+Ese último comando dice qué dos archivos copiar a la Pi y con qué orden instalarlos (`scripts/pi/alta_puente.sh`, que crea un usuario que solo puede abrir los puertos 4098 a 4100).
+
+Para prestar la laptop, y mientras dure el lote:
+
+    python -m capataz puente --pi puente@DIRECCION_PI --opencode C:\exp\oc-1196\node_modules\.bin\opencode.cmd
+
+Límites: los datos de OpenCode del puente y su clave quedan en `~/.capataz-puente`. Las condiciones de OpenCode prohíben usar varias **cuentas** para saltarse sus límites; no dicen nada sobre usar el cupo sin cuenta de dos máquinas, así que ese uso queda a tu criterio. Mientras el puente está cerrado, otro programa de la Pi podría escuchar en esos puertos: el código del modelo corre allí como `worker`.
+
 ### Comprobar los agentes antes de un lote (paso 6b)
 
 `comprobar` pregunta a cada `opencode serve` de la ficha (solo lectura, no manda tareas ni gasta cupo): si responde y acepta la clave, qué versión dice (se compara con `version_opencode`; solo avisa), si sus modelos aprobados están disponibles ahora (error si no queda ninguno para un rol) y que la carpeta de trabajo del worker se pueda escribir. Salida 0 sin errores, 1 si hay errores.

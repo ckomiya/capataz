@@ -43,7 +43,7 @@ def comprobar_agentes(datos_ficha: dict, crear_cliente, nombres: list[str] | Non
             if not utiles:
                 res.error(nombre, f"ningún modelo aprobado para el rol {rol} está disponible ahora")
         carpeta = a.get("carpeta_trabajo")
-        if carpeta and "worker" in a.get("roles", []):
+        if carpeta and "worker" in a.get("roles", []) and not a.get("api_archivos"):
             ruta = Path(os.path.expanduser(carpeta))
             if not ruta.is_dir() or not os.access(ruta, os.W_OK | os.X_OK):
                 res.error(nombre, f"la carpeta de trabajo {carpeta} no existe o este usuario no puede escribir en ella")
