@@ -6,8 +6,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from capataz.cli import main
-from capataz.opencode_api import (ClienteOpenCode, ErrorApi, Limites, cliente_desde_ficha, modelos_de,
-                                  texto_asistente)
+from capataz.opencode_api import (ClienteOpenCode, ErrorApi, Limites, cliente_desde_ficha, modelos_de, sumar_tokens,
+                                  texto_asistente, tokens_de)
 from capataz.permisos import como_variable, construir_permiso
 
 CLAVE = "clave-de-prueba-123"
@@ -313,7 +313,8 @@ def test_cli_modelos_y_tarea(entorno, capsys):
     assert "deepseek-v4.1-flash-free   (gratuito)" in capsys.readouterr().out
     # La tarea usa el reloj real: el guion "responde" termina tras unos sondeos de 3 s.
     assert main(["opencode", "tarea", "--ficha", str(ficha), "--modelo", "opencode/grande", "--texto", "hola"]) == 0
-    assert "Estado: terminada" in capsys.readouterr().out
+    salida = capsys.readouterr().out
+    assert "Estado: terminada" in salida and "Tokens: sin datos" in salida
 
 
 def test_cli_tarea_con_cupo_y_mal_uso(entorno, falso, capsys):
@@ -341,3 +342,28 @@ def test_version_del_servidor(falso):
     assert c.version() == "1.19.6"
     falso.version_dice = None
     assert c.version() is None
+
+
+def test_tokens_de_suma_los_mensajes_del_asistente():
+    def m(rol, tokens):
+        return {"info": {"role": rol, "tokens": tokens}, "parts": []}
+    crudo = json.dumps([
+        m("user", {"input": 999}),
+        m("assistant", {"input": 100, "output": 20, "reasoning": 5, "cache": {"read": 300, "write": 0}}),
+        m("assistant", {"input": 10, "output": 2, "reasoning": 1, "cache": {"read": 30, "write": 0}})])
+    assert tokens_de(crudo) == {"entrada": 110, "salida": 22, "razonamiento": 6, "cache_lectura": 330, "cache_escritura": 0}
+
+
+@pytest.mark.parametrize("crudo", [
+    "", "no es json", "{}", "[1, null]", '[{"info": null}]', '[{"info": {"role": "assistant"}}]',
+    '[{"info": {"role": "assistant", "tokens": 7}}]',
+    '[{"info": {"role": "assistant", "tokens": {"input": "5", "output": true, "cache": 3}}}]',
+    '[{"info": {"role": "assistant", "tokens": {"input": 0, "output": 0}}}]'])
+def test_tokens_ausentes_son_none_y_no_cero(crudo):
+    assert tokens_de(crudo) is None
+
+
+def test_sumar_tokens():
+    assert sumar_tokens(None, None) is None
+    assert sumar_tokens(None, {"entrada": 3}) == {"entrada": 3}
+    assert sumar_tokens({"entrada": 3, "salida": 1}, {"entrada": 4}) == {"entrada": 7, "salida": 1}

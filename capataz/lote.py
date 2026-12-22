@@ -21,7 +21,7 @@ from . import avisos as _avisos
 from . import repo as git
 from . import revisor as _revisor
 from . import trabajo
-from .opencode_api import Limites
+from .opencode_api import Limites, sumar_tokens, tokens_de
 from .paquete import TareaLote
 
 PENDIENTE, EN_CURSO, SIN_INTEGRAR, APROBADA, ESCALADA, BLOQUEADA = (
@@ -97,6 +97,8 @@ class Config:
     espera_respuesta_s: float = _avisos.ESPERA_MAX_S  # cuánto espera una respuesta tras una pausa por cupo (12 h)
     sondeo_s: float = 20.0
     reanudar: bool = False           # sigue un lote que Chris mandó parar
+    proyecto: str | None = None      # nombre del proyecto en la ficha; solo para mostrarlo
+    agentes: list[dict] = field(default_factory=list)  # quién hace qué y dónde, según la ficha; solo para mostrarlo
     reloj: object = time.monotonic   # se pueden sustituir en pruebas
     dormir: object = time.sleep
 
@@ -138,17 +140,26 @@ class Lote:
                 e["parado"] = False
                 self.p.guardar()
                 self.p.anotar("lote_reanudado_tras_parar")
+            self._anotar_quienes()
+            self.p.guardar()
             self.p.anotar("reanudado")
             return
         base = git.resolver(self.cfg.repo, self.cfg.base)
         git.mover_rama(self.cfg.repo, self.rama, base)
         self.p.estado = {"lote": self.id, "rama": self.rama, "base": base, "pausa": None, "modelo_worker": 0,
-                         "tareas": [{"id": t.id, "estado": PENDIENTE, "fallos": [], "commit": None,
+                         "tareas": [{"id": t.id, "titulo": t.titulo, "depende_de": list(t.depende_de),
+                                     "estado": PENDIENTE, "fallos": [], "commit": None,
                                      "revision": None, "segundos_worker": 0.0, "segundos_revisor": 0.0,
+                                     "tokens_worker": None, "tokens_revisor": None,
                                      "intentos": 0, "modelo_worker": None,
                                      "sesion_worker": None} for t in self.tareas]}
+        self._anotar_quienes()
         self.p.guardar()
         self.p.anotar("lote_iniciado", lote=self.id, base=base)
+
+    def _anotar_quienes(self) -> None:
+        """Proyecto y agentes de esta corrida: para quien mira la pizarra; el capataz no los usa para decidir."""
+        self.p.estado["proyecto"], self.p.estado["agentes"] = self.cfg.proyecto, self.cfg.agentes
 
     def _t(self, ident: str) -> dict:
         return next(t for t in self.p.estado["tareas"] if t["id"] == ident)
@@ -324,7 +335,10 @@ class Lote:
             if r.quieta_tras_abort is not False:
                 t["sesion_worker"] = None  # terminó, o se canceló y quedó quieta; si sigue ocupada se cancela al volver
             t["segundos_worker"] = round(t["segundos_worker"] + r.segundos, 1)
-            self.p.anotar("worker_termino", tarea=tarea.id, estado=r.estado, segundos=r.segundos, modelo=modelo)
+            tokens = tokens_de(r.mensajes)
+            t["tokens_worker"] = sumar_tokens(t.get("tokens_worker"), tokens)
+            self.p.anotar("worker_termino", tarea=tarea.id, estado=r.estado, segundos=r.segundos, modelo=modelo,
+                          tokens=tokens)
             if r.estado == "limite_cupo":
                 return self._pausar(tarea, t, "worker", r.motivo)
             if r.estado == "sin_actividad" and self._pasar_al_respaldo(tarea, t, modelo, r.motivo):
@@ -345,8 +359,9 @@ class Lote:
 
             rev = self._revisar(tarea, base, sha)
             t["segundos_revisor"] = round(t["segundos_revisor"] + rev.segundos, 1)
+            t["tokens_revisor"] = sumar_tokens(t.get("tokens_revisor"), rev.tokens)
             self.p.anotar("revision", tarea=tarea.id, decision=rev.decision, motivo=rev.motivo[:600],
-                          intentos_revisor=rev.intentos)
+                          intentos_revisor=rev.intentos, segundos=rev.segundos, tokens=rev.tokens)
             if rev.decision == "pausa_cupo":
                 return self._pausar(tarea, t, "revisor", rev.motivo)
             if rev.decision == "aprobado":
@@ -385,10 +400,14 @@ class Lote:
     def _revisar(self, tarea: TareaLote, base: str, sha: str):
         """Revisa con el primer modelo; si se cuelga o no termina, con el siguiente (respaldo)."""
         c = self.cfg
-        rev = None
+        rev, tokens = None, None
         for modelo in c.modelos_revisor[self.p.estado.get("modelo_revisor", 0):]:
+            self.p.anotar("compuerta_iniciada", tarea=tarea.id)
             rev = c.revisar(c.revisor, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
-                            c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas)
+                            c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas,
+                            al_revisar=lambda modelo=modelo: self.p.anotar("revisor_lanzado", tarea=tarea.id,
+                                                                           modelo=modelo))
+            rev.tokens = tokens = sumar_tokens(tokens, rev.tokens)
             if rev.decision != "escalar" or rev.estado_tarea in ("", "terminada"):
                 break
             self.p.anotar("revisor_sin_respuesta", tarea=tarea.id, modelo=modelo, motivo=rev.motivo[:200])
