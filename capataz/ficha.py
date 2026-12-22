@@ -19,6 +19,10 @@ ESQ_PROYECTO = {
     "proveedores_permitidos": ("lista", True, None, None),
     "rama_principal": S,
     "hogar_control": S,
+    # Para lanzar lotes en la Pi (scripts/pi/lanzar.sh). Las rutas con ~ son del usuario capataz.
+    "remoto": ("str", False, None, None),             # git@github.com:dueño/repo.git
+    "clon": ("str", False, None, None),               # copia del proyecto que usa el capataz
+    "clave_ssh_archivo": ("str", False, None, None),  # la ruta de la llave de ese repositorio, nunca la llave
 }
 ESQ_MAQUINA = {
     "nombre": S,

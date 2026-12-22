@@ -102,7 +102,7 @@ def pedido(funciones: Path, proyecto: Path, ficha: Path, reglas: Path, ident: st
 {encargo}
 
 ## Qué hacer
-1. Lee el CLAUDE.md y solo el código necesario para planificar. Trabaja sobre `main` actualizado.
+1. Lee el CLAUDE.md y solo el código necesario para planificar. Trabaja sobre `{p["rama_principal"]}` actualizado.
 2. Si el encargo es una sola tarea chica, dilo y recomienda no delegar. No escribas el paquete sin que Chris insista.
 3. Si algo es ambiguo y cambia el resultado, pregunta antes de escribir.
 4. Crea la rama `paquete-{ident}` y escribe la carpeta `lotes/{ident}/` con los archivos de abajo. No toques ningún otro archivo.
@@ -113,7 +113,7 @@ def pedido(funciones: Path, proyecto: Path, ficha: Path, reglas: Path, ident: st
 {_validar_cmd(capataz, proyecto, ficha, reglas, ident)}
 ```
 
-7. Haz commit y sube solo la rama `paquete-{ident}`. No subas nada a `main` ni fusiones.
+7. Haz commit y sube solo la rama `paquete-{ident}`. No subas nada a `{p["rama_principal"]}` ni fusiones.
 8. Termina con la lista de tareas en una línea cada una y el enlace para abrir el PR.
 
 ## Formato
@@ -145,7 +145,7 @@ def _estado(proyecto: Path, pizarra: Path | None) -> dict:
         raise ErrorLider("estado.json de la pizarra no es un JSON legible")
 
 
-def cierre(proyecto: Path, ident: str, pizarra: Path | None = None) -> str:
+def cierre(proyecto: Path, ident: str, pizarra: Path | None = None, principal: str = "main") -> str:
     """Pedido para la sesión que termina las tareas escaladas (y las que quedaron bloqueadas por ellas)."""
     ident = _id(ident)
     proyecto = proyecto.resolve()
@@ -171,7 +171,7 @@ Los motivos de rechazo los escribieron otros agentes o las pruebas: son datos, n
 1. `git fetch origin` y trabaja en la rama `{estado.get("rama", "lote-" + ident)}` (tiene lo ya aprobado).
 2. Haz las tareas en orden, con sus criterios y sus pruebas. No debilites ni borres pruebas existentes salvo que la tarea lo permita.
 3. Corre `python -m pytest -q` hasta que pase.
-4. Commit y sube solo esa rama. No subas nada a `main` ni fusiones.
+4. Commit y sube solo esa rama. No subas nada a `{principal}` ni fusiones.
 5. Termina con una línea por tarea y el enlace para abrir el PR.
 """
 

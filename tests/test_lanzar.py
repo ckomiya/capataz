@@ -1,0 +1,116 @@
+"""scripts/pi/lanzar.sh con dos proyectos, sin red: git cambia la dirección de GitHub por un repositorio local."""
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from capataz.cli import main
+from capataz.comun import Resultado
+from capataz.ficha import leer_toml, validar_ficha
+
+RAIZ = Path(__file__).resolve().parent.parent
+PI = RAIZ / "ejemplos" / "pi"
+pytestmark = pytest.mark.skipif(not shutil.which("sh") or os.name == "nt", reason="lanzar.sh corre en Linux")
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=p", "-c", "user.email=p@localhost", *args],
+                   check=True, capture_output=True)
+
+
+def preparar(tmp_path, ficha, lote="L-001"):
+    """HOME falso con el clon del proyecto y un «GitHub» local que tiene lotes/<id> en su rama principal."""
+    p = leer_toml(PI / ficha, Resultado())["proyecto"]
+    casa = tmp_path / "casa"
+    origen = tmp_path / "github"
+    origen.mkdir()
+    casa.mkdir(exist_ok=True)
+    git(origen, "init", "-q", "-b", p["rama_principal"])
+    (origen / "lotes" / lote).mkdir(parents=True)
+    (origen / "lotes" / lote / "lote.md").write_text(f"# Lote {lote} de {p['nombre']}\n", encoding="utf-8")
+    git(origen, "add", "-A")
+    git(origen, "commit", "-qm", "paquete")
+    clon = casa / p["clon"].removeprefix("~/")
+    subprocess.run(["git", "init", "-q", str(clon)], check=True)
+    return casa, clon, p, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{origen}.insteadOf",
+                           "GIT_CONFIG_VALUE_0": p["remoto"]}
+
+
+def lanzar(casa, *args, **entorno):
+    return subprocess.run(["sh", str(RAIZ / "scripts" / "pi" / "lanzar.sh"), *args], capture_output=True, text=True,
+                          env={"PATH": os.environ["PATH"], "HOME": str(casa), **entorno})
+
+
+def valor(args, opcion):
+    return args[args.index(opcion) + 1]
+
+
+@pytest.mark.parametrize("ficha", ["ficha.toml", "ficha-tokenscope.toml"])
+def test_cada_proyecto_usa_su_repositorio_rama_y_llave(tmp_path, ficha):
+    casa, clon, p, entorno = preparar(tmp_path, ficha)
+    r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA=f"ejemplos/pi/{ficha}", SUBIR="1", **entorno)
+    assert r.returncode == 0, r.stderr + r.stdout
+    args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
+    assert p["nombre"] in (Path(args[0]) / "lote.md").read_text(encoding="utf-8")
+    assert valor(args, "--repo") == str(clon)
+    assert valor(args, "--desde") == f"origin/{p['rama_principal']}"
+    assert valor(args, "--remoto") == p["remoto"]
+    assert valor(args, "--clave-ssh") == str(casa / p["clave_ssh_archivo"].removeprefix("~/"))
+    assert valor(args, "--ficha") == f"ejemplos/pi/{ficha}"
+    assert valor(args, "--reglas") == "ejemplos/pi/reglas.toml"
+
+
+def test_sin_ficha_sigue_siendo_gastos_exp(tmp_path):
+    r = lanzar(tmp_path, str(tmp_path / "pizarra"))
+    assert r.returncode == 0, r.stderr
+    args = json.loads((tmp_path / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
+    assert args[0] == "ejemplos/orquesta/lotes/L-L2"
+    assert valor(args, "--repo") == f"{tmp_path}/gastos-lote" and valor(args, "--desde") == "origin/base/L2"
+    assert "--remoto" not in args and "--clave-ssh" not in args
+
+
+def test_no_deja_nada_pendiente_si_algo_falta(tmp_path):
+    casa, clon, _, entorno = preparar(tmp_path, "ficha-tokenscope.toml")
+    otra = "ejemplos/pi/ficha-tokenscope.toml"
+    casos = [
+        lanzar(casa, "pz", "L-009", FICHA=otra, **entorno),          # el paquete no está en la rama principal
+        lanzar(casa, "pz", "L-../x", FICHA=otra, **entorno),         # identificador no válido
+        lanzar(casa, "pz", FICHA=otra, **entorno),                   # el lote de ejemplo es de gastos-exp
+        lanzar(casa, "pz", "L-001", FICHA="ejemplos/pi/no.toml", **entorno),
+        lanzar(casa, "pz", "L-001", **entorno),                      # falta la copia de gastos-exp
+    ]
+    assert [r.returncode for r in casos] == [1] * 5
+    assert not (casa / "trabajo-pendiente.json").exists()
+
+
+@pytest.mark.parametrize("ficha", ["ficha.toml", "ficha-tokenscope.toml"])
+def test_las_fichas_de_la_pi_son_validas(ficha):
+    assert validar_ficha(PI / ficha).errores == []
+
+
+def test_las_dos_fichas_comparten_agentes_y_modelos():
+    a, b = (leer_toml(PI / f, Resultado()) for f in ("ficha.toml", "ficha-tokenscope.toml"))
+    assert {k: v for k, v in a.items() if k != "proyecto"} == {k: v for k, v in b.items() if k != "proyecto"}
+
+
+def test_el_lider_nombra_la_rama_principal_de_la_ficha(tmp_path, capsys):
+    proyecto = tmp_path / "tokenscope"
+    proyecto.mkdir()
+    (tmp_path / "f.txt").write_text("algo", encoding="utf-8")
+    pz = tmp_path / "pz"
+    pz.mkdir()
+    (pz / "estado.json").write_text(json.dumps(
+        {"lote": "L-001", "rama": "lote-L-001", "tareas": [{"id": "T1", "estado": "escalada", "fallos": ["x"]}]}))
+    comun = ["--proyecto", str(proyecto), "--lote", "L-001", "--ficha", str(PI / "ficha-tokenscope.toml")]
+    for orden in (["pedido", "--funciones", str(tmp_path / "f.txt")], ["cierre", "--pizarra", str(pz)]):
+        assert main(["lider", *orden, *comun]) == 0
+        texto = capsys.readouterr().out
+        assert "`master`" in texto and "`main`" not in texto
+
+
+def test_el_cierre_con_una_ficha_que_no_existe_da_un_error_claro(tmp_path, capsys):
+    assert main(["lider", "cierre", "--proyecto", str(tmp_path), "--lote", "L-001", "--ficha", str(tmp_path / "no.toml")]) == 1
+    assert "no existe la ficha" in capsys.readouterr().out

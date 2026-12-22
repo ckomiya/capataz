@@ -2,6 +2,7 @@
 # Da de alta al worker de la Pi (paso 6h). Uso, como ckomiya:  sudo sh alta_worker.sh
 # Crea el usuario «worker» (sin contrasena, sin sudo), su copia de OpenCode, el entorno de pruebas, la regla de sudoers
 # y su clave; al final instala las unidades de systemd (instalar.sh). No imprime ninguna clave. Repetirlo no dana nada.
+# Si las pruebas del proyecto usan otros paquetes, se nombran al final:  sudo sh alta_worker.sh fastapi uvicorn httpx
 set -eu
 [ "$(id -u)" = 0 ] || { echo "correr con sudo"; exit 1; }
 INICIO=$(date +%s)
@@ -10,6 +11,9 @@ CAPATAZ=/home/capataz
 CLAVES="$CAPATAZ/.config/capataz"
 ORIGEN="${OPENCODE_ORIGEN:-/home/${SUDO_USER:-ckomiya}/.opencode/bin/opencode}"
 PYTEST=pytest==9.2.0
+for p in "$@"; do
+  case "$p" in ""|*[!A-Za-z0-9._=\<\>~!,-]*|-*) echo "paquete no valido: $p"; exit 1 ;; esac
+done
 
 id capataz >/dev/null 2>&1 || { echo "falta el usuario capataz (ver README: instalacion)"; exit 1; }
 [ -s "$CLAVES/opencode_clave" ] || { echo "falta $CLAVES/opencode_clave (ver README: instalacion)"; exit 1; }
@@ -33,6 +37,8 @@ echo "3/6 entorno de pruebas (descarga pytest)"
 umask 022
 [ -x /srv/venv-worker/bin/python ] || python3 -m venv /srv/venv-worker
 /srv/venv-worker/bin/python -c 'import pytest' 2>/dev/null || /srv/venv-worker/bin/python -m pip install -q "$PYTEST"
+# Solo paquetes ya compilados: asi ninguno corre codigo propio como root al instalarse.
+[ "$#" = 0 ] || /srv/venv-worker/bin/python -m pip install -q --only-binary :all: "$@"
 
 echo "4/6 permiso limitado de capataz para correr pruebas como worker"
 TMP=$(mktemp)
@@ -58,7 +64,7 @@ chmod -R a+rX "$PRUEBA"
 (cd /tmp && sudo -u capataz sudo -n -u worker /srv/venv-worker/bin/python -B -m pytest -q -p no:cacheprovider "$PRUEBA/test_alta.py" >/dev/null) \
   || mal "capataz no puede correr pruebas como worker"
 rm -rf "$PRUEBA"
-for f in "$CLAVES/opencode_clave" "$CLAVES/telegram_token" "$CAPATAZ/.ssh/gastos_exp_escritura"; do
+for f in "$CLAVES/opencode_clave" "$CLAVES/telegram_token" "$CAPATAZ"/.ssh/*; do
   if sudo -u worker test -r "$f"; then mal "worker puede leer $f"; fi
 done
 MODELOS=$( (cd /tmp && sudo -u worker -H /opt/opencode/bin/opencode models 2>/dev/null) | grep -c -- '-free' || true)
