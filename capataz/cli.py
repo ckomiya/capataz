@@ -10,7 +10,7 @@ from . import repo as _repo
 from .comun import Resultado
 from .medir import ErrorMedicion, informe, leer_json_claude, medir
 from .ficha import validar_ficha, validar_reglas
-from .opencode_api import ErrorApi, Limites, cliente_desde_ficha
+from .opencode_api import ErrorApi, Limites, cliente_desde_ficha, tokens_de
 from .paquete import leer_tarea, validar_lote
 from .permisos import como_variable, revisor_como_variable
 from . import revisor as _revisor
@@ -290,6 +290,7 @@ def _lote_cmd(a, p) -> int:
         worker, _ = cliente_desde_ficha(a.ficha, a.agente_worker)
         revisor, _ = cliente_desde_ficha(a.ficha, a.agente_revisor)
         id_lote, texto, tareas = leer_lote(carpeta)
+        proyecto, agentes = _quienes(a.ficha, a.agente_worker, a.agente_revisor)
         cfg = _lote.Config(
             repo=a.repo, trabajo=a.trabajo, worker=worker, revisor=revisor, modelo_worker=a.modelo,
             respaldo_worker=a.modelo_respaldo, modelos_revisor=a.modelo_revisor, python=a.python, base=a.desde or "HEAD",
@@ -298,8 +299,10 @@ def _lote_cmd(a, p) -> int:
             limites_revisor=Limites(total_s=t["revisor_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
             remoto=a.remoto, clave_ssh=a.clave_ssh, rama_principal=_rama_principal(a.ficha),
             tiempo_pruebas=a.tiempo, usuario_pruebas=a.usuario_pruebas or reglas.get("worker", {}).get("usuario_pruebas"),
-            avisos=canal, grupos=_grupos(a.ficha), reanudar=a.reanudar)
+            avisos=canal, grupos=_grupos(a.ficha), reanudar=a.reanudar,
+            proyecto=proyecto, agentes=agentes)
         lote = _lote.Lote(cfg, id_lote, texto, tareas, _lote.Pizarra(a.pizarra))
+        _copiar_cuota(carpeta, a.pizarra)
         resultado = lote.ejecutar()  # si el cupo se agota y hay Telegram, pregunta qué hacer
         _informes.escribir(a.pizarra, id_lote, tareas)
         lote.publicar()  # sube lote-<id> y la pizarra si hay --remoto; los fallos solo se anotan
@@ -344,6 +347,39 @@ def _canal(ficha: Path):
 def _grupos(ficha: Path) -> dict:
     from .ficha import leer_toml
     return {m.get("id"): m.get("grupo_cupo") for m in (leer_toml(ficha, Resultado()) or {}).get("modelo", [])}
+
+
+def _quienes(ficha: Path, worker: str, revisor: str) -> tuple[str | None, list[dict]]:
+    """(proyecto, agentes) para mostrar en la pizarra. Son datos declarados en la ficha, no detectados.
+
+    Se copian campos sueltos a propósito: la dirección y las rutas de claves no salen de la ficha.
+    """
+    from .ficha import leer_toml
+    datos = leer_toml(ficha, Resultado()) or {}
+    sistemas = {m.get("nombre"): m.get("sistema") for m in datos.get("maquina", [])}
+    agentes = []
+    if "lider" in datos:
+        campos = datos["lider"]
+        agentes.append({"rol": "lider", "nombre": "lider", "herramienta": campos.get("herramienta"), "version": None,
+                        "maquina": campos.get("maquina"), "sistema": campos.get("sistema")})
+    por_nombre = {x.get("nombre"): x for x in datos.get("agente", [])}
+    for rol, nombre in (("worker", worker), ("revisor", revisor)):
+        x = por_nombre.get(nombre, {})
+        agentes.append({"rol": rol, "nombre": nombre, "herramienta": x.get("herramienta"),
+                        "version": x.get("version_opencode"), "maquina": x.get("maquina"),
+                        "sistema": sistemas.get(x.get("maquina"))})
+    return datos.get("proyecto", {}).get("nombre"), agentes
+
+
+def _copiar_cuota(lote: Path, pizarra: Path) -> None:
+    """Lo que gastó el líder viene con el paquete; se copia para que quien mira la pizarra no necesite el repositorio."""
+    try:
+        texto = (lote / "cuota.json").read_text(encoding="utf-8")
+        (pizarra / "cuota.json").write_text(texto, encoding="utf-8")
+    except FileNotFoundError:
+        pass  # el plan se fusionó sin `lider anotar`: queda sin datos
+    except (OSError, ValueError) as e:
+        print(f"AVISO  no se pudo copiar cuota.json a la pizarra ({e.__class__.__name__})")
 
 
 def _avisar_cmd(a, p) -> int:
@@ -467,5 +503,7 @@ def _opencode(a) -> int:
     print(f"Estado: {r.estado}  ({r.segundos} s)" + (f"\nMotivo: {r.motivo}" if r.motivo else ""))
     if r.quieta_tras_abort is not None:
         print("Tras cancelar, la sesión " + ("quedó quieta" if r.quieta_tras_abort else "SIGUE ocupada"))
+    tokens = tokens_de(r.mensajes)
+    print("Tokens: " + (", ".join(f"{k} {v}" for k, v in tokens.items()) if tokens else "sin datos"))
     print("Respuesta: " + (r.texto[:400].replace("\n", " ") or "(sin texto)"))
     return 1 if r.es_fallo else 0

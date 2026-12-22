@@ -77,6 +77,38 @@ def error_del_asistente(crudo: str) -> str:
     return ""
 
 
+# Campo de OpenCode (info.tokens) -> nombre en la pizarra
+CAMPOS_TOKENS = {("input",): "entrada", ("output",): "salida", ("reasoning",): "razonamiento",
+                 ("cache", "read"): "cache_lectura", ("cache", "write"): "cache_escritura"}
+
+
+def tokens_de(crudo: str) -> dict | None:
+    """Tokens de la sesión, sumados entre los mensajes del asistente. None si OpenCode no los informa.
+
+    Todo en cero también es None: un modelo que contestó no pudo gastar cero, así que es un dato que falta.
+    """
+    d = a_json(crudo)
+    total: dict = {}
+    for m in d if isinstance(d, list) else []:
+        info = m.get("info") if isinstance(m, dict) else None
+        if not isinstance(info, dict) or info.get("role") != "assistant":
+            continue
+        for camino, nombre in CAMPOS_TOKENS.items():
+            v = info.get("tokens")
+            for paso in camino:
+                v = v.get(paso) if isinstance(v, dict) else None
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0:
+                total[nombre] = total.get(nombre, 0) + int(v)
+    return total if any(total.values()) else None
+
+
+def sumar_tokens(a: dict | None, b: dict | None) -> dict | None:
+    """Suma lo conocido; None solo si no se conoce ninguno."""
+    if not a or not b:
+        return dict(a or b or {}) or None
+    return {k: a.get(k, 0) + b.get(k, 0) for k in CAMPOS_TOKENS.values() if k in a or k in b}
+
+
 def modelos_de(datos) -> list[str]:
     """'proveedor/modelo' de las formas de respuesta conocidas (V3)."""
     encontrados = []

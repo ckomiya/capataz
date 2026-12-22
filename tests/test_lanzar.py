@@ -48,7 +48,7 @@ def valor(args, opcion):
     return args[args.index(opcion) + 1]
 
 
-@pytest.mark.parametrize("ficha", ["ficha.toml", "ficha-tokenscope.toml"])
+@pytest.mark.parametrize("ficha", ["ficha.toml", "ficha-tokenscope.toml", "ficha-monitor.toml"])
 def test_cada_proyecto_usa_su_repositorio_rama_y_llave(tmp_path, ficha):
     casa, clon, p, entorno = preparar(tmp_path, ficha)
     r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA=f"ejemplos/pi/{ficha}", SUBIR="1", **entorno)
@@ -86,7 +86,7 @@ def test_no_deja_nada_pendiente_si_algo_falta(tmp_path):
     assert not (casa / "trabajo-pendiente.json").exists()
 
 
-@pytest.mark.parametrize("ficha", ["ficha.toml", "ficha-tokenscope.toml"])
+@pytest.mark.parametrize("ficha", ["ficha.toml", "ficha-tokenscope.toml", "ficha-monitor.toml"])
 def test_las_fichas_de_la_pi_son_validas(ficha):
     assert validar_ficha(PI / ficha).errores == []
 

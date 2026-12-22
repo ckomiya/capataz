@@ -64,6 +64,24 @@ sudo -iu capataz sh -c 'FICHA=ejemplos/pi/ficha-tokenscope.toml SUBIR=1 sh ~/cap
 
 Solo sirve para proyectos en Python con pytest.
 
+## Pizarras que otro programa puede mirar
+
+La pizarra dice en cada momento quién tiene la posta. Para que un monitor la lea en vivo sin tocar nada más, se guarda en `/srv/pizarras`:
+
+```
+sudo sh /home/capataz/capataz/scripts/pi/alta_monitor.sh
+sudo -iu capataz sh -c 'SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh /srv/pizarras/gastos-exp-L-004 L-004'
+```
+
+El alta crea el usuario `monitor`, que solo puede leer esa carpeta. Las pizarras fuera de ella siguen funcionando igual, pero el monitor no las ve.
+
+| En la pizarra | Qué significa |
+| --- | --- |
+| `tarea_lanzada`, `compuerta_iniciada`, `revisor_lanzado` | La posta pasa al worker, a la compuerta o al revisor. El último de los tres manda, hasta que llega `revision` u otro final |
+| `agentes` y `proyecto` en `estado.json` | Rol, herramienta, versión, máquina y sistema. Se copian de la ficha: son datos declarados, no detectados. El líder sale de la sección opcional `[lider]` |
+| `cuota.json` | Lo que gastó el líder, copiado del paquete si se corrió `lider anotar` antes de fusionarlo |
+| `tokens_worker` y `tokens_revisor` por tarea | Suma de los intentos, según OpenCode. `null` significa que OpenCode no los informó, no que fueron cero. Lo gastado en un intento cortado por un apagón no se cuenta |
+
 ## Alta y baja de un agente
 
 **Worker de la Pi.** El alta crea el usuario sin llaves, copia OpenCode, prepara pytest, limita sudo, genera su clave, instala los servicios y comprueba que funcione. Repetirla no daña nada.

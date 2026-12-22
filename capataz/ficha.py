@@ -52,6 +52,11 @@ ESQ_MODELO = {
     "aprobado": ("bool", True, None, None),
     "roles": ("lista", True, None, None),
 }
+ESQ_LIDER = {   # opcional: quién planifica y cierra. Solo se muestra; el capataz no lo lanza ni lo vigila
+    "herramienta": S,
+    "maquina": S,
+    "sistema": ("str", True, ("linux", "windows", "macos"), None),
+}
 ESQ_AVISOS = {
     "canal": ("str", True, ("telegram", "archivo"), None),
     "token_archivo": ("str", False, None, None),
@@ -140,7 +145,7 @@ def validar_ficha(ruta: Path) -> Resultado:
     n = ruta.name
     buscar_claves(datos, n, res)
 
-    permitidas = {"proyecto", "maquina", "agente", "modelo", "avisos"}
+    permitidas = {"proyecto", "maquina", "agente", "modelo", "avisos", "lider"}
     for k in datos:
         if k not in permitidas:
             res.error(n, f"sección desconocida «{k}»")
@@ -169,6 +174,8 @@ def validar_ficha(ruta: Path) -> Resultado:
         d = f"{n} [[modelo]] #{i}"
         revisar_tabla(m, ESQ_MODELO, d, res)
         _roles_validos(m, d, res)
+    if "lider" in datos:
+        revisar_tabla(datos["lider"], ESQ_LIDER, f"{n} [lider]", res)
     avisos = datos.get("avisos")
     if avisos is None:
         res.error(n, "falta [avisos]")

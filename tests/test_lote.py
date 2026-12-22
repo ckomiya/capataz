@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -394,6 +395,91 @@ def test_commit_desde_carpeta_no_toca_la_carpeta_del_repo(repo, tmp_path):
     sha = commit_desde_carpeta(repo, "main", d, "rama-x", "mensaje")
     assert resolver(repo, "rama-x") == sha
     assert not (repo / "extra.txt").exists() and git(repo, "status", "--porcelain").strip() == ""
+
+
+# --- lo que mira el monitor -------------------------------------------------------------------------
+def _uso(entrada):
+    return json.dumps([{"info": {"role": "assistant", "tokens": {"input": entrada, "output": 1}}}])
+
+
+def test_la_pizarra_dice_quien_tiene_la_posta(tmp_path, repo, paquete):
+    import sys
+    lote, _ = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                     python=sys.executable)
+    lote.correr()
+    eventos = [e for e in lote.p.ruta_registro.read_text(encoding="utf-8").splitlines() if '"T1"' in e]
+    nombres = [json.loads(e)["evento"] for e in eventos]
+    assert nombres[:7] == ["tarea_lanzada", "sesion_worker", "worker_termino", "cambios_recogidos",
+                           "compuerta_iniciada", "revisor_lanzado", "revision"]
+    assert json.loads(eventos[5])["modelo"] == "opencode/r1"
+
+
+def test_si_la_compuerta_rechaza_la_posta_no_llega_al_revisor(tmp_path, repo, paquete):
+    def rota(carpeta):
+        (carpeta / "calc.py").write_text("def sumar(a, b):\n    return 0\n", encoding="utf-8")
+    lote, _ = montar(tmp_path, repo, paquete, {"T1": rota}, python=__import__("sys").executable)
+    lote.correr()
+    registro = lote.p.ruta_registro.read_text(encoding="utf-8")
+    assert "compuerta_iniciada" in registro and "revisor_lanzado" not in registro
+
+
+def test_tokens_por_tarea_suman_los_intentos_y_lo_ausente_queda_en_null(tmp_path, repo, paquete):
+    respuestas = {("T1", 1): ResultadoTarea("terminada", 5.0, mensajes=_uso(100)),
+                  ("T1", 2): ResultadoTarea("terminada", 5.0, mensajes=_uso(40))}
+    revisar = revisar_con(Revision("escalar", "falta un borde", tokens={"entrada": 7}),
+                          Revision("aprobado", tokens={"entrada": 3}), Revision("aprobado"))
+    lote, _ = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                     revisar=revisar, respuestas=respuestas)
+    lote.correr()
+    t1, t2 = lote.p.estado["tareas"]
+    assert t1["tokens_worker"] == {"entrada": 140, "salida": 2} and t1["tokens_revisor"] == {"entrada": 10}
+    assert t2["tokens_worker"] is None and t2["tokens_revisor"] is None
+    assert t1["titulo"] == "Hacer sumar3" and t2["depende_de"] == ["T1"]
+
+
+def test_los_tokens_del_revisor_colgado_tambien_cuentan(tmp_path, repo, paquete):
+    revisar = revisar_con(Revision("escalar", "mudo", estado_tarea="sin_actividad", tokens={"entrada": 7}),
+                          Revision("aprobado", estado_tarea="terminada", tokens={"entrada": 3}), Revision("aprobado"))
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar=revisar)
+    cfg.modelos_revisor = ["opencode/r1", "opencode/r2"]
+    lote.correr()
+    assert lote.p.estado["tareas"][0]["tokens_revisor"] == {"entrada": 10}
+
+
+def test_se_retoma_una_pizarra_de_antes_de_estos_campos(tmp_path, repo, paquete):
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar=revisar_con("aprobado"), agentes=[{"rol": "worker"}], proyecto="demo")
+    lote.iniciar()
+    for t in lote.p.estado["tareas"]:
+        for campo in ("titulo", "depende_de", "tokens_worker", "tokens_revisor"):
+            del t[campo]
+    del lote.p.estado["agentes"], lote.p.estado["proyecto"]
+    lote.p.guardar()
+    assert lote.correr() == "terminado"
+    assert lote.p.estado["proyecto"] == "demo" and lote.p.estado["agentes"] == [{"rol": "worker"}]
+
+
+def test_quienes_salen_de_la_ficha_sin_rutas_ni_direcciones():
+    from capataz.cli import _quienes
+    ficha = Path(__file__).resolve().parent.parent / "ejemplos" / "pi" / "ficha.toml"
+    proyecto, agentes = _quienes(ficha, "pi-worker", "pi-revisor")
+    assert proyecto == "gastos-exp"
+    assert [(a["rol"], a["herramienta"], a["maquina"], a["sistema"]) for a in agentes] == [
+        ("lider", "claude-code", "laptop", "windows"), ("worker", "opencode", "pi", "linux"),
+        ("revisor", "opencode", "pi", "linux")]
+    assert "clave" not in json.dumps(agentes) and "127.0.0.1" not in json.dumps(agentes)
+
+
+def test_el_gasto_del_lider_se_copia_a_la_pizarra_si_vino_en_el_paquete(tmp_path):
+    from capataz.cli import _copiar_cuota
+    lote, piz = tmp_path / "l", tmp_path / "p"
+    lote.mkdir(), piz.mkdir()
+    _copiar_cuota(lote, piz)
+    assert not (piz / "cuota.json").exists()
+    (lote / "cuota.json").write_text('{"lote": "L-9"}', encoding="utf-8")
+    _copiar_cuota(lote, piz)
+    assert json.loads((piz / "cuota.json").read_text(encoding="utf-8")) == {"lote": "L-9"}
 
 
 # --- CLI ---------------------------------------------------------------------------------------------

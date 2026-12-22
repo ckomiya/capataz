@@ -58,6 +58,11 @@ gratuito = true
 aprobado = true
 roles = ["revisor", "worker"]
 
+[lider]                       # opcional; solo para mostrarlo en la pizarra
+herramienta = "claude-code"
+maquina = "laptop"
+sistema = "windows"
+
 [avisos]
 canal = "telegram"
 token_archivo = "~/.config/capataz/telegram_token"
