@@ -10,6 +10,7 @@ from . import repo as _repo
 from .comun import Resultado
 from .medir import ErrorMedicion, informe, leer_json_claude, medir
 from .ficha import validar_ficha, validar_reglas
+from .carpeta import Transporte
 from .opencode_api import ErrorApi, Limites, cliente_desde_ficha, tokens_de
 from .paquete import leer_tarea, validar_lote
 from .permisos import como_variable, revisor_como_variable
@@ -30,6 +31,7 @@ AYUDA = """Uso:
                           --modelo M [--modelo-respaldo M2] --modelo-revisor M [--modelo-revisor M2] [--reglas R]
                           [--python PY] [--base REF] [--remoto URL --clave-ssh RUTA] [--sin-avisos] [--reanudar]
   python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
+  python -m capataz puente preparar | puente --pi puente@DIRECCION [--opencode RUTA] [--carpeta DIR] [--llave RUTA]
   python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
   python3 -m capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]
   python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|otro_modelo|parar
@@ -95,7 +97,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
     p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar",
-                                        "avisar", "responder", "servicio", "lider"])
+                                        "avisar", "responder", "servicio", "lider", "puente"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -117,8 +119,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", type=Path)
     p.add_argument("--trabajo", type=Path)
     p.add_argument("--pizarra", type=Path)
-    p.add_argument("--agente-worker")
-    p.add_argument("--agente-revisor")
+    p.add_argument("--agente-worker", action="append")  # repetible: el primero manda, los demás son respaldo
+    p.add_argument("--agente-revisor", action="append")
+    p.add_argument("--pi")
+    p.add_argument("--llave", type=Path)
+    p.add_argument("--carpeta", type=Path)
+    p.add_argument("--opencode", default="opencode")
     p.add_argument("--texto")
     p.add_argument("--probar", action="store_true")
     p.add_argument("--sin-avisos", action="store_true")
@@ -152,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
         return _servicio.correr(a.trabajo_pendiente, lambda args: main(["lote", *args]), _avisar_de_trabajo)
     if a.orden == "lider":
         return _lider_cmd(a, p)
+    if a.orden == "puente":
+        return _puente_cmd(a, p)
     if a.objetivo is None:
         p.error(f"{a.orden} necesita un argumento")
     if a.orden in ("lote", "informe"):
@@ -179,6 +187,22 @@ def main(argv: list[str] | None = None) -> int:
         total.sumar(res)
     print(f"\nResultado: {len(total.errores)} errores, {len(total.avisos)} avisos")
     return 1 if total.errores else 0
+
+
+def _puente_cmd(a, p) -> int:
+    from . import puente
+    base = a.carpeta or Path.home() / ".capataz-puente"
+    llave = a.llave or Path.home() / ".ssh" / "capataz_puente"
+    try:
+        if a.objetivo == "preparar":
+            print(puente.preparar(base, llave))
+            return 0
+        if a.objetivo or not a.pi:
+            p.error("usa: puente preparar, o puente --pi puente@DIRECCION [--opencode RUTA]")
+        return puente.correr(base, llave, a.pi, a.opencode)
+    except (puente.ErrorPuente, OSError) as e:
+        print(f"ERROR  {e}")
+        return 1
 
 
 def _lider_cmd(a, p) -> int:
@@ -287,12 +311,13 @@ def _lote_cmd(a, p) -> int:
         canal, aviso = (None, "") if a.sin_avisos else _canal(a.ficha)
         if aviso:
             print("AVISO  " + aviso)
-        worker, _ = cliente_desde_ficha(a.ficha, a.agente_worker)
-        revisor, _ = cliente_desde_ficha(a.ficha, a.agente_revisor)
+        workers = _agentes(a.ficha, a.agente_worker)
+        revisores = _agentes(a.ficha, a.agente_revisor)
         id_lote, texto, tareas = leer_lote(carpeta)
         proyecto, agentes = _quienes(a.ficha, a.agente_worker, a.agente_revisor)
         cfg = _lote.Config(
-            repo=a.repo, trabajo=a.trabajo, worker=worker, revisor=revisor, modelo_worker=a.modelo,
+            repo=a.repo, trabajo=a.trabajo, worker=workers[0].cliente, revisor=revisores[0].cliente,
+            workers=workers, revisores=revisores, modelo_worker=a.modelo,
             respaldo_worker=a.modelo_respaldo, modelos_revisor=a.modelo_revisor, python=a.python, base=a.desde or "HEAD",
             fallos_para_escalar=reglas["escalado"]["fallos_para_escalar"], frases_cupo=reglas["cupo"]["frases"],
             limites_worker=Limites(total_s=t["worker_max_min"] * 60, inactividad_s=t["inactividad_max_min"] * 60),
@@ -333,10 +358,28 @@ def _comprobar_cmd(a, p) -> int:
     if chequeo.errores:
         print("ERROR  la ficha tiene errores (corre `validar`): " + chequeo.errores[0])
         return 1
-    nombres = [n for n in (a.agente_worker, a.agente_revisor) if n]
+    nombres = [*(a.agente_worker or []), *(a.agente_revisor or [])]
     res = comprobar_agentes(leer_toml(a.ficha, Resultado()), lambda n: cliente_desde_ficha(a.ficha, n)[0], nombres)
     _imprimir("agentes", res)
     return 1 if res.errores else 0
+
+
+def _agentes(ficha: Path, nombres: list[str]) -> list:
+    """El principal tiene que estar bien; a un respaldo mal preparado (p. ej. sin clave) se le avisa y se salta."""
+    res = []
+    for nombre in nombres:
+        try:
+            cliente, datos = cliente_desde_ficha(ficha, nombre)
+        except ErrorApi as e:
+            if not res:
+                raise
+            print(f"AVISO  sin respaldo «{nombre}»: {e}")
+            continue
+        transporte = None
+        if datos.get("api_archivos"):
+            transporte = Transporte(datos["api_archivos"], cliente.clave)
+        res.append(_lote.Agente(nombre, cliente, transporte))
+    return res
 
 
 def _canal(ficha: Path):
@@ -349,7 +392,7 @@ def _grupos(ficha: Path) -> dict:
     return {m.get("id"): m.get("grupo_cupo") for m in (leer_toml(ficha, Resultado()) or {}).get("modelo", [])}
 
 
-def _quienes(ficha: Path, worker: str, revisor: str) -> tuple[str | None, list[dict]]:
+def _quienes(ficha: Path, worker, revisor) -> tuple[str | None, list[dict]]:
     """(proyecto, agentes) para mostrar en la pizarra. Son datos declarados en la ficha, no detectados.
 
     Se copian campos sueltos a propósito: la dirección y las rutas de claves no salen de la ficha.
@@ -363,7 +406,9 @@ def _quienes(ficha: Path, worker: str, revisor: str) -> tuple[str | None, list[d
         agentes.append({"rol": "lider", "nombre": "lider", "herramienta": campos.get("herramienta"), "version": None,
                         "maquina": campos.get("maquina"), "sistema": campos.get("sistema")})
     por_nombre = {x.get("nombre"): x for x in datos.get("agente", [])}
-    for rol, nombre in (("worker", worker), ("revisor", revisor)):
+    pares = [(rol, n) for rol, ns in (("worker", worker), ("revisor", revisor))
+             for n in ([ns] if isinstance(ns, str) else ns)]
+    for rol, nombre in pares:
         x = por_nombre.get(nombre, {})
         agentes.append({"rol": rol, "nombre": nombre, "herramienta": x.get("herramienta"),
                         "version": x.get("version_opencode"), "maquina": x.get("maquina"),

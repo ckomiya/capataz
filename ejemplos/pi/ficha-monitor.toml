@@ -20,6 +20,14 @@ ram_libre_gb = 12
 disco_libre_gb = 40
 disponibilidad = "siempre"
 
+[[maquina]]
+nombre = "laptop"
+sistema = "windows"
+disponibilidad = "cuando el puente está abierto"
+
+# Respaldo en la laptop (capataz puente). El orden de los [[agente]] es el orden de preferencia:
+# para que mande la laptop, pon estos dos antes que los de la Pi.
+
 [[agente]]
 nombre = "pi-worker"
 maquina = "pi"
@@ -41,6 +49,29 @@ estado = "activo"
 api = "http://127.0.0.1:4097"
 clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
 carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "1.19.6"
+
+[[agente]]
+nombre = "laptop-worker"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+version_opencode = "1.19.6"
+
+[[agente]]
+nombre = "laptop-revisor"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4099"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-revisor"   # en la laptop
 version_opencode = "1.19.6"
 
 

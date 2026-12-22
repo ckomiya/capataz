@@ -48,17 +48,26 @@ else
     LOTE="ejemplos/orquesta/lotes/L-L2"
     DESDE="origin/base/L2"
 fi
-LOTE="$LOTE" DESDE="$DESDE" SUBIR="${SUBIR:-}" PIZARRA="$PIZARRA" FICHA="$FICHA" REPO="$REPO" REMOTO="$REMOTO" LLAVE="$LLAVE" \
+LOTE="$LOTE" RUTA_FICHA="$RAIZ/$FICHA" DESDE="$DESDE" SUBIR="${SUBIR:-}" PIZARRA="$PIZARRA" FICHA="$FICHA" REPO="$REPO" REMOTO="$REMOTO" LLAVE="$LLAVE" \
     python3 - "$PENDIENTE" <<'PY'
-import json, os, sys
+import json, os, sys, tomllib
 e, destino = os.environ, sys.argv[1]
 args = [e["LOTE"], "--repo", e["REPO"], "--trabajo", "/srv/trabajo-worker",
         "--pizarra", os.path.abspath(e["PIZARRA"]),
         "--ficha", e["FICHA"], "--reglas", os.path.join(os.path.dirname(e["FICHA"]), "reglas.toml"),
-        "--agente-worker", "pi-worker", "--agente-revisor", "pi-revisor",
         "--modelo", "opencode/subq-savant-1.4-free", "--modelo-respaldo", "opencode/deepseek-v4.1-flash-free",
         "--modelo-revisor", "opencode/subq-savant-1.4-free", "--modelo-revisor", "opencode/deepseek-v4.1-flash-free",
         "--python", "/srv/venv-worker/bin/python", "--desde", e["DESDE"]]
+# Worker y revisor, en el orden de la ficha: el primero manda y los demás son respaldo.
+with open(e["RUTA_FICHA"], "rb") as f:
+    agentes = tomllib.load(f)["agente"]
+for rol in ("worker", "revisor"):
+    nombres = [a["nombre"] for a in agentes if a.get("estado") == "activo" and a.get("herramienta") == "opencode"
+               and rol in a.get("roles", [])]
+    if not nombres:
+        sys.exit(f"la ficha no tiene un agente activo para {rol}")
+    for nombre in nombres:
+        args += [f"--agente-{rol}", nombre]
 if e.get("SUBIR") == "1":
     args += ["--remoto", e["REMOTO"], "--clave-ssh", e["LLAVE"]]
 with open(destino + ".tmp", "w", encoding="utf-8") as f:

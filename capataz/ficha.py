@@ -27,9 +27,9 @@ ESQ_PROYECTO = {
 ESQ_MAQUINA = {
     "nombre": S,
     "sistema": ("str", True, ("linux", "windows", "macos"), None),
-    "ram_gb": ("num", True, None, 0),
-    "ram_libre_gb": ("num", True, None, 0),
-    "disco_libre_gb": ("num", True, None, 0),
+    "ram_gb": ("num", False, None, 0),
+    "ram_libre_gb": ("num", False, None, 0),
+    "disco_libre_gb": ("num", False, None, 0),
     "disponibilidad": ("str|lista", True, None, None),
 }
 ESQ_AGENTE = {
@@ -40,6 +40,7 @@ ESQ_AGENTE = {
     "estado": ("str", True, ("activo", "retirado"), None),
     "prueba_minima": ("str", False, None, None),
     "api": ("str", False, None, None),
+    "api_archivos": ("str", False, None, None),       # solo con puente: el worker está en otra máquina
     "clave_api_archivo": ("str", False, None, None),
     "carpeta_trabajo": ("str", False, None, None),
     "version_opencode": ("str", False, None, None),
@@ -121,20 +122,24 @@ def _roles_validos(item: dict, donde: str, res: Resultado) -> None:
 
 
 def _api_local(agente: dict, donde: str, res: Resultado) -> None:
-    api = agente.get("api")
-    if not isinstance(api, str):
-        return
+    for campo in ("api", "api_archivos"):
+        if isinstance(agente.get(campo), str):
+            _direccion_local(agente, campo, donde, res)
+
+
+def _direccion_local(agente: dict, campo: str, donde: str, res: Resultado) -> None:
+    api = agente[campo]
     try:
         partes = urlsplit(api)
         host = partes.hostname
         partes.port  # noqa: B018  (lanza ValueError si el puerto es inválido)
     except ValueError:
-        res.error(donde, "«api» no es una dirección válida")
+        res.error(donde, f"«{campo}» no es una dirección válida")
         return
     if partes.scheme not in ("http", "https") or not host:
-        res.error(donde, "«api» debe ser una dirección http://host:puerto")
+        res.error(donde, f"«{campo}» debe ser una dirección http://host:puerto")
     elif host not in ("127.0.0.1", "localhost", "::1") and agente.get("vpn") is not True:
-        res.error(donde, f"«api» apunta a {host}: solo se admite 127.0.0.1, salvo que el agente declare vpn = true (T7)")
+        res.error(donde, f"«{campo}» apunta a {host}: solo se admite 127.0.0.1, salvo que el agente declare vpn = true (T7)")
 
 
 def validar_ficha(ruta: Path) -> Resultado:

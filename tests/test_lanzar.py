@@ -114,3 +114,30 @@ def test_el_lider_nombra_la_rama_principal_de_la_ficha(tmp_path, capsys):
 def test_el_cierre_con_una_ficha_que_no_existe_da_un_error_claro(tmp_path, capsys):
     assert main(["lider", "cierre", "--proyecto", str(tmp_path), "--lote", "L-001", "--ficha", str(tmp_path / "no.toml")]) == 1
     assert "no existe la ficha" in capsys.readouterr().out
+
+
+def test_los_agentes_salen_de_la_ficha_en_orden(tmp_path):
+    casa, _, _, entorno = preparar(tmp_path, "ficha-monitor.toml")
+    r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA="ejemplos/pi/ficha-monitor.toml", **entorno)
+    assert r.returncode == 0, r.stderr + r.stdout
+    args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
+    for rol in ("worker", "revisor"):
+        nombres = [args[i + 1] for i, x in enumerate(args) if x == f"--agente-{rol}"]
+        assert nombres == [f"pi-{rol}", f"laptop-{rol}"]
+
+
+def test_la_ficha_con_puente_es_valida_y_un_respaldo_sin_clave_se_salta(tmp_path, monkeypatch, capsys):
+    from capataz.cli import _agentes
+    ficha = PI / "ficha-monitor.toml"
+    assert not validar_ficha(ficha).errores
+    monkeypatch.setenv("HOME", str(tmp_path))
+    carpeta = tmp_path / ".config" / "capataz"
+    carpeta.mkdir(parents=True)
+    (carpeta / "opencode_clave_worker").write_text("a")
+    (carpeta / "opencode_clave_worker").chmod(0o600)
+    assert [a.nombre for a in _agentes(ficha, ["pi-worker", "laptop-worker"])] == ["pi-worker"]
+    assert "sin respaldo" in capsys.readouterr().out
+    (carpeta / "puente_clave").write_text("b")
+    (carpeta / "puente_clave").chmod(0o600)
+    agentes = _agentes(ficha, ["pi-worker", "laptop-worker"])
+    assert agentes[0].transporte is None and agentes[1].transporte is not None
