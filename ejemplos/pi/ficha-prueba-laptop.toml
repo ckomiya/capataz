@@ -28,7 +28,8 @@ sistema = "windows"
 disponibilidad = "cuando el puente está abierto"
 
 [[agente]]
-nombre = "laptop-worker"
+nombre = "laptop-opencode-worker"
+alias = "CÓNDOR"
 maquina = "laptop"
 herramienta = "opencode"
 roles = ["worker"]
@@ -41,7 +42,8 @@ version_opencode = "1.19.6"
 modelo = "opencode/subq-savant-1.4-free"
 
 [[agente]]
-nombre = "laptop-worker-deepseek"
+nombre = "laptop-opencode-worker-deepseek"
+alias = "CÓNDOR"
 maquina = "laptop"
 herramienta = "opencode"
 roles = ["worker"]
@@ -54,7 +56,8 @@ version_opencode = "1.19.6"
 modelo = "opencode/deepseek-v4.1-flash-free"
 
 [[agente]]
-nombre = "pi-revisor"
+nombre = "pi-opencode-revisor"
+alias = "ARGOS"
 maquina = "pi"
 herramienta = "opencode"
 roles = ["revisor"]

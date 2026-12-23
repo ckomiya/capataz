@@ -183,6 +183,6 @@ def test_la_ficha_de_prueba_de_la_laptop_solo_usa_workers_de_la_laptop(tmp_path)
     r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA="ejemplos/pi/ficha-prueba-laptop.toml", **entorno)
     assert r.returncode == 0, r.stderr + r.stdout
     args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
-    assert [args[i + 1] for i, x in enumerate(args) if x == "--agente-worker"] == ["laptop-worker",
-                                                                                 "laptop-worker-deepseek"]
+    assert [args[i + 1] for i, x in enumerate(args) if x == "--agente-worker"] == ["laptop-opencode-worker",
+                                                                                 "laptop-opencode-worker-deepseek"]
     assert "--remoto" not in args
