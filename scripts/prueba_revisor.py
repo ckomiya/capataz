@@ -172,6 +172,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--ficha", type=Path, default=RAIZ / "ejemplos" / "pi" / "ficha-monitor.toml")
     p.add_argument("--agente", default="pi-kilo-revisor")
+    p.add_argument("--modelo", help="probar otro modelo en el mismo servidor, sin tocar la ficha")
     p.add_argument("--python")
     p.add_argument("--casos", nargs="+", choices=list(CASOS), default=list(CASOS), help="por defecto, todos")
     p.add_argument("--solo-compuerta", action="store_true", help="no llama al revisor ni gasta cupo")
@@ -195,13 +196,14 @@ def main(argv=None) -> int:
         except ErrorApi as e:
             print(f"ERROR  {e}")
             return 2
-        print(f"Revisor: {a.agente} ({agente['modelo']})", flush=True)
+        modelo = a.modelo or agente["modelo"]
+        print(f"Revisor: {a.agente} ({modelo})", flush=True)
         lim = Limites(total_s=reglas["tiempos"]["revisor_max_min"] * 60,
                       inactividad_s=reglas["tiempos"]["inactividad_max_min"] * 60)
         aciertos = juzgados = 0
         for nombre in a.casos:
             defecto, esperado = CASOS[nombre][:2]
-            r = revisar(cliente, agente["modelo"], repo, "base", nombre, tarea, a.python, 600, lim,
+            r = revisar(cliente, modelo, repo, "base", nombre, tarea, a.python, 600, lim,
                         reglas["cupo"]["frases"], usuario_pruebas=usuario)
             if r.decision == "pausa_cupo":
                 print(f"{nombre:15} sin cupo: se detiene aquí. {r.motivo[:150]}")

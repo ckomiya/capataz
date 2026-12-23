@@ -376,3 +376,16 @@ def test_si_el_servidor_no_responde_caen_todas_sus_entradas(tmp_path, repo, paqu
     lote.iniciar()
     assert lote._cambiar("worker", lote.tareas[0], "no responde", caido=True)
     assert lote._agente("worker").nombre == "laptop-worker"
+
+
+def test_un_error_del_worker_pasa_al_siguiente_sin_contar_fallo(tmp_path, repo, paquete):
+    class ConError(Worker):
+        def correr_tarea(self, *a, **k):
+            return ResultadoTarea("error", 1.0, "el proveedor devolvió un error", "s1", mensajes="")
+
+    lote, _ = montar(tmp_path, repo, paquete, ACCIONES, revisar=revisar_con("aprobado"))
+    malo, bueno = ConError(tmp_path / "trabajo"), lote.cfg.worker
+    lote.agentes["worker"] = [Agente("kilo-worker", malo, modelo="kilo/x:free"),
+                              Agente("pi-worker", bueno, modelo="opencode/w1")]
+    assert lote.ejecutar() == "terminado"
+    assert all(t["estado"] == "aprobada" and not t["fallos"] for t in lote.p.estado["tareas"])
