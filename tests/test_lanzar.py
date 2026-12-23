@@ -122,14 +122,31 @@ def test_los_agentes_salen_de_la_ficha_en_orden(tmp_path):
     assert r.returncode == 0, r.stderr + r.stdout
     args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
     orden = {rol: [args[i + 1] for i, x in enumerate(args) if x == f"--agente-{rol}"] for rol in ("worker", "revisor")}
-    assert orden["worker"] == ["pi-worker", "pi-worker-deepseek", "kilo-worker", "laptop-worker",
-                               "laptop-worker-deepseek"]
-    assert orden["revisor"] == ["kilo-revisor", "pi-revisor", "pi-revisor-deepseek", "laptop-revisor"]
+    assert orden["worker"] == ["pi-worker", "pi-worker-deepseek", "kilo-worker"]
+    assert orden["revisor"] == ["kilo-revisor", "pi-revisor", "pi-revisor-deepseek"]
+
+
+AGENTE_LAPTOP = """
+[[agente]]
+nombre = "laptop-worker"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"
+version_opencode = "1.19.6"
+modelo = "opencode/subq-savant-1.4-free"
+"""
 
 
 def test_la_ficha_con_puente_es_valida_y_un_respaldo_sin_clave_se_salta(tmp_path, monkeypatch, capsys):
     from capataz.cli import _agentes
-    ficha = PI / "ficha-monitor.toml"
+    # La ficha ya no presta la laptop: aquí se añade su agente como dice el README, para probar el puente.
+    ficha = tmp_path / "ficha-puente.toml"
+    ficha.write_text((PI / "ficha-monitor.toml").read_text(encoding="utf-8") + AGENTE_LAPTOP, encoding="utf-8")
     assert not validar_ficha(ficha).errores
     monkeypatch.setenv("HOME", str(tmp_path))
     carpeta = tmp_path / ".config" / "capataz"
@@ -154,7 +171,7 @@ def test_lanzar_deja_el_equipo_de_la_ficha_sin_claves_ni_direcciones(tmp_path):
     texto = ruta.read_text(encoding="utf-8")
     datos = json.loads(texto)
     assert [a["nombre"] for a in datos["roles"]["revisor"]] == ["kilo-revisor", "pi-revisor",
-                                                               "pi-revisor-deepseek", "laptop-revisor"]
+                                                               "pi-revisor-deepseek"]
     assert datos["roles"]["worker"][0]["modelo"] == "opencode/subq-savant-1.4-free"
     assert "127.0.0.1" not in texto and "clave" not in texto and "~" not in texto
     assert ruta.stat().st_mode & 0o777 == 0o640
