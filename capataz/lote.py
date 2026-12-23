@@ -82,6 +82,7 @@ class Agente:
     transporte: object | None = None
     modelo: str | None = None  # modelo propio (otra herramienta, otros nombres); None = los del lote
     etiqueta: str | None = None  # cómo se le nombra en los avisos, p. ej. «Kilo de la Pi»
+    servidor: str | None = None  # su «api»: si no responde, caen todas las entradas que la comparten
 
 
 @dataclass
@@ -155,13 +156,17 @@ class Lote:
         return next((a for i, a in enumerate(lista) if i not in self._fuera[quien]), lista[-1])
 
     def _cambiar(self, quien: str, tarea: TareaLote, motivo: str, por_cupo: bool = False,
-                 renueva: float | None = None) -> bool:
+                 renueva: float | None = None, caido: bool = False) -> bool:
         """Descarta el agente actual por lo que queda de la corrida. False si no hay otro."""
         if renueva:
             self._renuevan.append(renueva)
         lista = self.agentes[quien]
         actual = self._agente(quien)
         self._fuera[quien][lista.index(actual)] = "cupo" if por_cupo else "sin_conexion"
+        if caido and actual.servidor:  # el mismo servidor con otro modelo tampoco va a responder
+            for i, a in enumerate(lista):
+                if a.servidor == actual.servidor:
+                    self._fuera[quien].setdefault(i, "sin_conexion")
         if len(self._fuera[quien]) >= len(lista):
             return False
         nuevo = self._agente(quien)
@@ -445,7 +450,7 @@ class Lote:
                 except ErrorApi as e:  # el agente no responde: no es un fallo de la tarea
                     t["estado"] = PENDIENTE
                     self.p.guardar()
-                    if self._cambiar("worker", tarea, str(e)):
+                    if self._cambiar("worker", tarea, str(e), caido=True):
                         continue
                     if self._hubo_cupo("worker"):
                         return self._pausar(tarea, t, "worker", f"sin cupo, y el respaldo no responde: {e}")
@@ -538,7 +543,7 @@ class Lote:
                 if ag.modelo and rev.estado_tarea == "sin_actividad" and self._cambiar("revisor", tarea, rev.motivo):
                     continue
             except ErrorApi as e:
-                if self._cambiar("revisor", tarea, str(e)):
+                if self._cambiar("revisor", tarea, str(e), caido=True):
                     continue
                 if self._hubo_cupo("revisor"):
                     return _revisor.Revision("pausa_cupo", f"sin cupo, y el respaldo no responde: {e}",
