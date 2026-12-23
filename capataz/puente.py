@@ -67,6 +67,8 @@ def abortar_ocupadas(cliente: ClienteOpenCode) -> None:
 def servidor_carpeta(puerto: int, trabajo: Path, clave: str, antes_de_cambiar=lambda: None) -> HTTPServer:
     esperado = "Basic " + base64.b64encode(f"opencode:{clave}".encode()).decode()
 
+    recibida = False  # hasta que la Pi mande una carpeta, la de aquí no sirve: el puente la vacía al arrancar
+
     class Manejador(BaseHTTPRequestHandler):
         timeout = 60
 
@@ -91,6 +93,8 @@ def servidor_carpeta(puerto: int, trabajo: Path, clave: str, antes_de_cambiar=la
         def do_GET(self):
             if not self._permitido():
                 return
+            if not recibida:  # el puente se reinició a media tarea: devolver esto borraría el proyecto
+                return self._responder(409)
             try:
                 datos, _ = _carpeta.empaquetar(trabajo)
             except (_carpeta.ErrorCarpeta, OSError):
@@ -98,6 +102,7 @@ def servidor_carpeta(puerto: int, trabajo: Path, clave: str, antes_de_cambiar=la
             self._responder(200, datos)
 
         def do_PUT(self):
+            nonlocal recibida
             if not self._permitido():
                 return
             try:
@@ -106,8 +111,10 @@ def servidor_carpeta(puerto: int, trabajo: Path, clave: str, antes_de_cambiar=la
                     return self._responder(413)
                 archivos = _carpeta.leer_paquete(self.rfile.read(largo))
                 antes_de_cambiar()
+                recibida = False
                 vaciar(trabajo)
                 _carpeta.aplicar(archivos, trabajo)
+                recibida = True
             except (ValueError, _carpeta.ErrorCarpeta, OSError):
                 return self._responder(400)
             self._responder(200)

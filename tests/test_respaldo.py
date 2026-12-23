@@ -240,6 +240,23 @@ def test_servicio_de_carpeta_con_clave(tmp_path):
         servidor.server_close()
 
 
+def test_un_puente_recien_abierto_no_devuelve_su_carpeta_vacia(tmp_path):
+    # Reiniciado a media tarea, su carpeta está vacía: recibirla borraría los archivos enviados.
+    vuelta = tmp_path / "v"
+    vuelta.mkdir()
+    (vuelta / "a.txt").write_bytes(b"hola")
+    servidor = puente.servidor_carpeta(0, tmp_path / "r", "secreta")
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        t = cp.Transporte(f"http://127.0.0.1:{servidor.server_address[1]}", "secreta")
+        with pytest.raises(cp.ErrorCarpeta, match="409"):
+            t.recibir(vuelta, ["a.txt"])
+        assert (vuelta / "a.txt").read_bytes() == b"hola"
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+
+
 # --- el puente --------------------------------------------------------------
 def test_opencode_del_puente_no_hereda_claves_y_el_worker_no_ejecuta_nada(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "x")
