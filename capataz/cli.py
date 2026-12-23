@@ -32,6 +32,7 @@ AYUDA = """Uso:
                           [--python PY] [--base REF] [--remoto URL --clave-ssh RUTA] [--sin-avisos] [--reanudar]
   python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
   python -m capataz puente preparar | puente --pi puente@DIRECCION [--opencode RUTA] [--carpeta DIR] [--llave RUTA]
+  python3 -m capataz equipo --ficha F --destino DIR
   python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
   python3 -m capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]
   python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|otro_modelo|parar
@@ -69,6 +70,7 @@ lider (paso 6g, en la laptop): `pedido` arma el texto para pegar en una sesión 
 lo sube a la rama actual (solo paquete-* o lote-*); `cierre` arma el texto para terminar las tareas no aprobadas, leyendo la
 pizarra de origin/capataz/pizarra.
 responder: plan B si Telegram no está disponible; deja la respuesta en respuestas.jsonl de la pizarra y el lote que espera la lee.
+equipo: guarda en DIR/equipo-<proyecto>.json los agentes de la ficha por rol y en orden, sin direcciones ni claves.
 revisar: compuerta y, si pasa, un agente revisor responde APROBADO o ESCALAR (salida 0 solo si APROBADO).
 opencode: habla con el `opencode serve` local de la ficha (modelos, o una tarea con relojes y abort).
 --usuario-pruebas U (o [worker] usuario_pruebas en reglas.toml): las pruebas del worker corren como ese usuario del sistema,
@@ -97,7 +99,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
     p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar",
-                                        "avisar", "responder", "servicio", "lider", "puente"])
+                                        "avisar", "responder", "servicio", "lider", "puente", "equipo"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -124,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--pi")
     p.add_argument("--llave", type=Path)
     p.add_argument("--carpeta", type=Path)
+    p.add_argument("--destino", type=Path)
     p.add_argument("--opencode", default="opencode")
     p.add_argument("--texto")
     p.add_argument("--probar", action="store_true")
@@ -160,6 +163,10 @@ def main(argv: list[str] | None = None) -> int:
         return _lider_cmd(a, p)
     if a.orden == "puente":
         return _puente_cmd(a, p)
+    if a.orden == "equipo":
+        if not (a.ficha and a.destino):
+            p.error("equipo necesita --ficha y --destino")
+        return _equipo_cmd(a)
     if a.objetivo is None:
         p.error(f"{a.orden} necesita un argumento")
     if a.orden in ("lote", "informe"):
@@ -187,6 +194,16 @@ def main(argv: list[str] | None = None) -> int:
         total.sumar(res)
     print(f"\nResultado: {len(total.errores)} errores, {len(total.avisos)} avisos")
     return 1 if total.errores else 0
+
+
+def _equipo_cmd(a) -> int:
+    from . import equipo
+    try:
+        print(f"Equipo guardado en {equipo.guardar(a.ficha, a.destino)}")
+        return 0
+    except (OSError, ValueError) as e:
+        print(f"ERROR  no se pudo guardar el equipo: {e}")
+        return 1
 
 
 def _puente_cmd(a, p) -> int:
@@ -420,7 +437,7 @@ def _quienes(ficha: Path, worker, revisor) -> tuple[str | None, list[dict]]:
     for rol, nombre in pares:
         x = por_nombre.get(nombre, {})
         agentes.append({"rol": rol, "nombre": nombre, "herramienta": x.get("herramienta"),
-                        "version": x.get("version_opencode"), "maquina": x.get("maquina"),
+                        "version": x.get("version_opencode"), "modelo": x.get("modelo"), "maquina": x.get("maquina"),
                         "sistema": sistemas.get(x.get("maquina"))})
     return datos.get("proyecto", {}).get("nombre"), agentes
 

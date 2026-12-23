@@ -1,0 +1,45 @@
+"""El equipo configurado en una ficha, para quien mira (el monitor). El capataz no lee este archivo."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .comun import Resultado
+from .ficha import leer_toml, validar_ficha
+
+
+def equipo(ficha: Path) -> dict:
+    """Agentes por rol, en su orden de preferencia. Campos sueltos a propósito: ni direcciones ni claves."""
+    res = validar_ficha(ficha)
+    if res.errores:
+        raise ValueError(res.errores[0])
+    datos = leer_toml(ficha, Resultado())
+    sistemas = {m.get("nombre"): m.get("sistema") for m in datos.get("maquina", [])}
+    roles = {}
+    for rol in ("worker", "revisor"):
+        roles[rol] = [{"nombre": a.get("nombre"), "herramienta": a.get("herramienta"),
+                       "version": a.get("version_opencode"), "modelo": a.get("modelo"), "maquina": a.get("maquina"),
+                       "sistema": sistemas.get(a.get("maquina")), "estado": a.get("estado")}
+                      for a in datos.get("agente", []) if rol in a.get("roles", [])]
+    return {"proyecto": datos["proyecto"]["nombre"],
+            "actualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "roles": roles}
+
+
+def guardar(ficha: Path, destino: Path) -> Path:
+    """Escribe <destino>/equipo-<proyecto>.json de una vez, legible por el grupo (el del monitor)."""
+    datos = equipo(ficha)
+    ruta = Path(destino) / f"equipo-{re.sub(r'[^A-Za-z0-9._-]', '-', datos['proyecto'])}.json"
+    fd, tmp = tempfile.mkstemp(prefix=".equipo-", dir=destino)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(datos, f, ensure_ascii=False, indent=1)
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, ruta)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    return ruta

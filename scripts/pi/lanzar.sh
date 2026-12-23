@@ -74,4 +74,7 @@ with open(destino + ".tmp", "w", encoding="utf-8") as f:
     json.dump({"args": args}, f, ensure_ascii=False, indent=1)
 os.replace(destino + ".tmp", destino)
 PY
+# El equipo de la ficha, junto a la pizarra, para el monitor. Si no se puede, el lote corre igual.
+JUNTO="$(cd "$(dirname "$PIZARRA")" 2>/dev/null && pwd)" || JUNTO=""
+[ -z "$JUNTO" ] || (cd "$RAIZ" && python3 -m capataz equipo --ficha "$FICHA" --destino "$JUNTO") || true
 echo "Lote pendiente ($(basename "$REPO")). Para mirarlo: journalctl -u capataz-lote -f"
