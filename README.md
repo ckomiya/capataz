@@ -145,6 +145,8 @@ python3 -m capataz revisar REPO --desde REF --hasta REF --tarea T.md --ficha F -
 python3 scripts/bateria_revisor.py REPO MAPA.csv --ficha F --modelo M [--python PY]
 ```
 
+`scripts/prueba_revisor.py` comprueba que el revisor rechace código malo: le manda un cambio bueno y cinco con defectos que pasan la compuerta (la orden para la Pi está al inicio del archivo).
+
 Corre la compuerta; si aprueba, manda al revisor el diff, la salida real de pytest, los criterios de la tarea y el informe de la compuerta. Debe terminar con `VEREDICTO: APROBADO` o `VEREDICTO: ESCALAR: motivo`. Todo lo dudoso (sin línea de veredicto, tiempo agotado, error, diff de más de 60 000 caracteres, «aprobado con reparos») cuenta como ESCALAR; un límite de cupo pausa. Una sesión colgada (sin novedades) se cancela y se repite en una sesión nueva, hasta 3 intentos; los demás errores no se repiten. Salida 0 solo si APROBADO. El revisor debe correr en su propio `opencode serve` con `permisos --rol revisor`, porque el servidor del worker permite editar. La batería guarda lo que contestó en un JSON y no abre la clave de respuestas. Probado con un cliente falso; el comportamiento real se valida en la Pi.
 
 ### Director de lote (paso 5)
