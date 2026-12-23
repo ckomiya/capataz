@@ -75,6 +75,8 @@ sudo -iu capataz sh -c 'SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh /srv/pizarras/
 
 El alta crea el usuario `monitor`, que solo puede leer esa carpeta. Las pizarras fuera de ella siguen funcionando igual, pero el monitor no las ve.
 
+Para dejar el monitor ([capataz-monitor](https://github.com/ckomiya/capataz-monitor)) corriendo como servicio, o actualizarlo: `sudo sh /home/capataz/capataz/scripts/pi/alta_monitor_servicio.sh`. Escucha solo en 127.0.0.1; al terminar imprime la orden de `tailscale serve` para verlo desde otro equipo de tu red Tailscale.
+
 | En la pizarra | Qué significa |
 | --- | --- |
 | `tarea_lanzada`, `compuerta_iniciada`, `revisor_lanzado` | La posta pasa al worker, a la compuerta o al revisor. El último de los tres manda, hasta que llega `revision` u otro final |
