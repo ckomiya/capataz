@@ -5,7 +5,7 @@ etapa = "crecimiento"         # mvp | crecimiento | mantenimiento
 criticidad = "prototipo"      # prototipo | critico
 prioridad = "cuota"           # cuota | rapidez
 cuota_max_lote = 200000       # tokens ponderados de Claude por lote
-proveedores_permitidos = ["opencode"]
+proveedores_permitidos = ["opencode", "openrouter"]
 rama_principal = "master"
 hogar_control = "pi"          # máquina donde vive el capataz
 remoto = "git@github.com:ckomiya/tokenscope.git"
@@ -46,6 +46,19 @@ carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
 
 
+[[agente]]
+nombre = "pi-openrouter-revisor"   # el mismo servidor que pi-opencode-revisor, con un modelo de OpenRouter
+alias = "ARGOS"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4097"
+clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "1.19.6"
+modelo = "openrouter/particle-ai/particle-1:free"   # clave: scripts/pi/alta_openrouter.sh
+
 [[modelo]]
 id = "opencode/deepseek-v4.1-flash-free"
 grupo_cupo = "zen-gratis-1"
@@ -59,6 +72,13 @@ grupo_cupo = "zen-gratis-2"
 gratuito = true
 aprobado = true
 roles = ["revisor", "worker"]
+
+[[modelo]]
+id = "openrouter/particle-ai/particle-1:free"
+grupo_cupo = "openrouter-gratis"
+gratuito = true
+aprobado = true
+roles = ["revisor"]
 
 [lider]                       # opcional; solo para mostrarlo en la pizarra
 herramienta = "claude-code"

@@ -123,7 +123,8 @@ def test_los_agentes_salen_de_la_ficha_en_orden(tmp_path):
     args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
     orden = {rol: [args[i + 1] for i, x in enumerate(args) if x == f"--agente-{rol}"] for rol in ("worker", "revisor")}
     assert orden["worker"] == ["pi-opencode-worker", "pi-opencode-worker-deepseek", "pi-kilo-worker"]
-    assert orden["revisor"] == ["pi-kilo-revisor", "pi-opencode-revisor", "pi-opencode-revisor-deepseek"]
+    assert orden["revisor"] == ["pi-kilo-revisor", "pi-opencode-revisor", "pi-opencode-revisor-deepseek",
+                                "pi-openrouter-revisor"]
 
 
 AGENTE_LAPTOP = """
@@ -171,7 +172,7 @@ def test_lanzar_deja_el_equipo_de_la_ficha_sin_claves_ni_direcciones(tmp_path):
     texto = ruta.read_text(encoding="utf-8")
     datos = json.loads(texto)
     assert [a["nombre"] for a in datos["roles"]["revisor"]] == ["pi-kilo-revisor", "pi-opencode-revisor",
-                                                               "pi-opencode-revisor-deepseek"]
+                                                               "pi-opencode-revisor-deepseek", "pi-openrouter-revisor"]
     assert datos["roles"]["worker"][0]["modelo"] == "opencode/subq-savant-1.4-free"
     assert "127.0.0.1" not in texto and "clave" not in texto and "~" not in texto
     assert ruta.stat().st_mode & 0o777 == 0o640

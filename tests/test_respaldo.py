@@ -389,3 +389,27 @@ def test_un_error_del_worker_pasa_al_siguiente_sin_contar_fallo(tmp_path, repo, 
                               Agente("pi-worker", bueno, modelo="opencode/w1")]
     assert lote.ejecutar() == "terminado"
     assert all(t["estado"] == "aprobada" and not t["fallos"] for t in lote.p.estado["tareas"])
+
+
+def test_si_el_ultimo_suplente_falla_y_otro_esta_sin_cupo_se_pausa(tmp_path, repo, paquete):
+    def revisar(cliente, modelo, *a, **k):
+        if modelo == "openrouter/p":
+            return Revision("escalar", "saturado", estado_tarea="error")
+        return Revision("pausa_cupo", "sin cupo", estado_tarea="limite_cupo")
+
+    lote, _ = montar(tmp_path, repo, paquete, ACCIONES, revisar=revisar)
+    lote.agentes["revisor"] = [Agente("pi-revisor", Revisor()), Agente("suplente", Revisor(), modelo="openrouter/p")]
+    assert lote.ejecutar() == "pausado"
+    assert all(not t["fallos"] for t in lote.p.estado["tareas"])
+
+
+def test_un_error_en_una_entrada_sin_modelo_propio_tambien_pasa_al_suplente(tmp_path, repo, paquete):
+    def revisar(cliente, modelo, *a, **k):
+        if modelo == "openrouter/p":
+            return Revision("aprobado", estado_tarea="terminada")
+        return Revision("escalar", "proveedor caído", estado_tarea="error")
+
+    lote, _ = montar(tmp_path, repo, paquete, ACCIONES, revisar=revisar)
+    lote.agentes["revisor"] = [Agente("pi-revisor", Revisor()), Agente("suplente", Revisor(), modelo="openrouter/p")]
+    assert lote.ejecutar() == "terminado"
+    assert all(not t["fallos"] for t in lote.p.estado["tareas"])

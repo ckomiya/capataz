@@ -5,7 +5,7 @@ etapa = "mvp"                 # mvp | crecimiento | mantenimiento
 criticidad = "prototipo"      # prototipo | critico
 prioridad = "cuota"           # cuota | rapidez
 cuota_max_lote = 200000       # tokens ponderados de Claude por lote
-proveedores_permitidos = ["opencode", "kilo"]
+proveedores_permitidos = ["opencode", "kilo", "openrouter"]
 rama_principal = "main"
 hogar_control = "pi"          # máquina donde vive el capataz
 remoto = "git@github.com:ckomiya/capataz-monitor.git"
@@ -27,7 +27,7 @@ disponibilidad = "cuando el puente está abierto"
 
 # El orden de los agentes es el orden de preferencia de cada rol: si uno se queda sin cupo, mudo o sin respuesta,
 # sigue el siguiente. Dos entradas con la misma «api» son el mismo servidor con otro modelo.
-# Worker: Pi (subq, deepseek), Kilo. Revisor: Kilo, Pi (subq, deepseek). La laptop no tiene agentes: para volver a
+# Worker: Pi (subq, deepseek), Kilo. Revisor: Kilo, Pi (subq, deepseek), OpenRouter (particle-1). La laptop no tiene agentes: para volver a
 # prestarla, añadir sus [[agente]] al final de cada rol (README, «Respaldo en otra máquina»). Kilo corre en la Pi
 # (scripts/pi/alta_kilo.sh) y sus modelos gratuitos pueden registrar lo que reciben: solo para proyectos sin claves
 # ni datos personales.
@@ -110,6 +110,19 @@ carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
 modelo = "opencode/deepseek-v4.1-flash-free"
 
+[[agente]]
+nombre = "pi-openrouter-revisor"   # el mismo servidor que pi-opencode-revisor, con un modelo de OpenRouter
+alias = "ARGOS"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4097"
+clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "1.19.6"
+modelo = "openrouter/particle-ai/particle-1:free"   # clave: scripts/pi/alta_openrouter.sh
+
 [[modelo]]
 id = "opencode/deepseek-v4.1-flash-free"
 grupo_cupo = "zen-gratis-1"
@@ -130,6 +143,13 @@ grupo_cupo = "kilo-gratis"
 gratuito = true
 aprobado = true
 roles = ["worker", "revisor"]
+
+[[modelo]]
+id = "openrouter/particle-ai/particle-1:free"
+grupo_cupo = "openrouter-gratis"
+gratuito = true
+aprobado = true
+roles = ["revisor"]
 
 [lider]                       # opcional; solo para mostrarlo en la pizarra
 herramienta = "claude-code"
