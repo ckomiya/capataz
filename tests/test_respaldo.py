@@ -121,8 +121,10 @@ def test_si_ninguno_responde_es_un_error_reintentable(tmp_path, repo, paquete):
 
 @pytest.mark.parametrize("fallo", [Revision("pausa_cupo", "sin cupo", estado_tarea="limite_cupo"),
                                    Revision("escalar", "sin respuesta", estado_tarea="sin_conexion"),
+                                   Revision("escalar", "el proveedor devolvió un error", estado_tarea="error"),
                                    ErrorApi("no se pudo abrir la sesión")])
 def test_el_revisor_tambien_tiene_respaldo(tmp_path, repo, paquete, fallo):
+    """Ningún fallo del revisor cuenta contra el worker: lo revisa el siguiente."""
     pi, laptop = Revisor(), Revisor()
     usados = []
 
@@ -135,9 +137,10 @@ def test_el_revisor_tambien_tiene_respaldo(tmp_path, repo, paquete, fallo):
         return Revision("aprobado", estado_tarea="terminada")
 
     lote, _ = montar(tmp_path, repo, paquete, ACCIONES, revisar=revisar)
-    lote.agentes["revisor"] = [Agente("pi-revisor", pi), Agente("laptop-revisor", laptop)]
+    lote.agentes["revisor"] = [Agente("pi-revisor", pi, modelo="a/uno"), Agente("laptop-revisor", laptop, modelo="b/dos")]
     assert lote.ejecutar() == "terminado"
     assert set(estados(lote).values()) == {"aprobada"}
+    assert all(not t["fallos"] for t in lote.p.estado["tareas"])
     assert usados == [pi, laptop, laptop]
 
 

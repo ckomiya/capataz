@@ -173,6 +173,7 @@ def main(argv=None) -> int:
     p.add_argument("--ficha", type=Path, default=RAIZ / "ejemplos" / "pi" / "ficha-monitor.toml")
     p.add_argument("--agente", default="pi-kilo-revisor")
     p.add_argument("--python")
+    p.add_argument("--casos", nargs="+", choices=list(CASOS), default=list(CASOS), help="por defecto, todos")
     p.add_argument("--solo-compuerta", action="store_true", help="no llama al revisor ni gasta cupo")
     a = p.parse_args(argv)
     reglas = leer_toml(a.ficha.parent / "reglas.toml", Resultado())
@@ -181,7 +182,7 @@ def main(argv=None) -> int:
         repo, tarea = armar(Path(d))
         if a.solo_compuerta:
             mal = 0
-            for nombre in CASOS:
+            for nombre in a.casos:
                 v = evaluar(repo, "base", nombre, leer_tarea(tarea), a.python)
                 print(f"{nombre:15} compuerta: {v.resultado}")
                 if v.resultado != "aprobado":
@@ -198,7 +199,8 @@ def main(argv=None) -> int:
         lim = Limites(total_s=reglas["tiempos"]["revisor_max_min"] * 60,
                       inactividad_s=reglas["tiempos"]["inactividad_max_min"] * 60)
         aciertos = juzgados = 0
-        for nombre, (defecto, esperado, _, _) in CASOS.items():
+        for nombre in a.casos:
+            defecto, esperado = CASOS[nombre][:2]
             r = revisar(cliente, agente["modelo"], repo, "base", nombre, tarea, a.python, 600, lim,
                         reglas["cupo"]["frases"], usuario_pruebas=usuario)
             if r.decision == "pausa_cupo":
@@ -214,8 +216,8 @@ def main(argv=None) -> int:
                   f"defecto: {defecto}; {r.segundos:.0f} s)", flush=True)
             if r.motivo:
                 print(f"{'':15} motivo: {r.motivo[:300]}", flush=True)
-    print(f"\nResultado: {aciertos} de {juzgados} correctos ({len(CASOS)} casos).")
-    return 0 if aciertos == len(CASOS) else 1
+    print(f"\nResultado: {aciertos} de {juzgados} correctos ({len(a.casos)} casos).")
+    return 0 if aciertos == len(a.casos) else 1
 
 
 if __name__ == "__main__":
