@@ -144,3 +144,17 @@ def test_la_ficha_con_puente_es_valida_y_un_respaldo_sin_clave_se_salta(tmp_path
     assert agentes[0].transporte is None and agentes[1].transporte is not None
     assert [a.etiqueta for a in agentes] == ["OpenCode de la Pi (subq-savant-1.4)",
                                           "OpenCode de la laptop (subq-savant-1.4)"]
+
+
+def test_lanzar_deja_el_equipo_de_la_ficha_sin_claves_ni_direcciones(tmp_path):
+    casa, _, _, entorno = preparar(tmp_path, "ficha-monitor.toml")
+    r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA="ejemplos/pi/ficha-monitor.toml", **entorno)
+    assert r.returncode == 0, r.stderr + r.stdout
+    ruta = casa / "equipo-capataz-monitor.json"
+    texto = ruta.read_text(encoding="utf-8")
+    datos = json.loads(texto)
+    assert [a["nombre"] for a in datos["roles"]["revisor"]] == ["kilo-revisor", "pi-revisor",
+                                                               "pi-revisor-deepseek", "laptop-revisor"]
+    assert datos["roles"]["worker"][0]["modelo"] == "opencode/subq-savant-1.4-free"
+    assert "127.0.0.1" not in texto and "clave" not in texto and "~" not in texto
+    assert ruta.stat().st_mode & 0o777 == 0o640
