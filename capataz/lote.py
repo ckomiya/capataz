@@ -555,8 +555,14 @@ class Lote:
                 if rev.estado_tarea == "sin_conexion":
                     raise ErrorApi(rev.motivo)
                 # Un error del revisor (p. ej. su proveedor caído) no es un juicio sobre el trabajo: revisa el respaldo.
-                if ag.modelo and rev.estado_tarea in ("sin_actividad", "error") and self._cambiar("revisor", tarea, rev.motivo):
-                    continue
+                # (con error también si la entrada no tiene modelo propio: ya se probaron los modelos del lote)
+                if rev.estado_tarea == "error" or (ag.modelo and rev.estado_tarea == "sin_actividad"):
+                    if self._cambiar("revisor", tarea, rev.motivo):
+                        continue
+                    if rev.estado_tarea == "error" and self._hubo_cupo("revisor"):
+                        # el último suplente falló y otro está sin cupo: se espera, no es un rechazo
+                        return _revisor.Revision("pausa_cupo", f"sin cupo, y el respaldo falla: {rev.motivo}",
+                                                 segundos=rev.segundos, tokens=tokens)
             except ErrorApi as e:
                 if self._cambiar("revisor", tarea, str(e), caido=True):
                     continue
