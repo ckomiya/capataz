@@ -46,6 +46,7 @@ ESQ_AGENTE = {
     "api_archivos": ("str", False, None, None),       # solo con puente: el worker está en otra máquina
     "clave_api_archivo": ("str", False, None, None),
     "carpeta_trabajo": ("str", False, None, None),
+    "alias": ("str", False, None, None),              # nombre para mostrar en avisos y en el monitor
     "version_opencode": ("str", False, None, None),
     "vpn": ("bool", False, None, None),
     "modelo": ("str", False, None, None),             # modelo propio: este agente no usa los del lote

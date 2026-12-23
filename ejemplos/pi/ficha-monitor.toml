@@ -33,7 +33,8 @@ disponibilidad = "cuando el puente está abierto"
 # ni datos personales.
 
 [[agente]]
-nombre = "pi-worker"
+nombre = "pi-opencode-worker"
+alias = "MORBIUS"
 maquina = "pi"
 herramienta = "opencode"
 roles = ["worker"]
@@ -45,7 +46,8 @@ version_opencode = "1.19.6"
 modelo = "opencode/subq-savant-1.4-free"
 
 [[agente]]
-nombre = "pi-worker-deepseek"
+nombre = "pi-opencode-worker-deepseek"
+alias = "MORBIUS"
 maquina = "pi"
 herramienta = "opencode"
 roles = ["worker"]
@@ -57,7 +59,8 @@ version_opencode = "1.19.6"
 modelo = "opencode/deepseek-v4.1-flash-free"
 
 [[agente]]
-nombre = "kilo-worker"
+nombre = "pi-kilo-worker"
+alias = "TALOS"
 maquina = "pi"
 herramienta = "kilo"
 roles = ["worker"]
@@ -69,7 +72,8 @@ version_opencode = "7.11.2"
 modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
 
 [[agente]]
-nombre = "kilo-revisor"
+nombre = "pi-kilo-revisor"
+alias = "MINOS"
 maquina = "pi"
 herramienta = "kilo"
 roles = ["revisor"]
@@ -81,7 +85,8 @@ version_opencode = "7.11.2"
 modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
 
 [[agente]]
-nombre = "pi-revisor"
+nombre = "pi-opencode-revisor"
+alias = "ARGOS"
 maquina = "pi"
 herramienta = "opencode"
 roles = ["revisor"]
@@ -93,7 +98,8 @@ version_opencode = "1.19.6"
 modelo = "opencode/subq-savant-1.4-free"
 
 [[agente]]
-nombre = "pi-revisor-deepseek"
+nombre = "pi-opencode-revisor-deepseek"
+alias = "ARGOS"
 maquina = "pi"
 herramienta = "opencode"
 roles = ["revisor"]
