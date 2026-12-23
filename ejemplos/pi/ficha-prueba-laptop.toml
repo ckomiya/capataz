@@ -66,6 +66,20 @@ api = "http://127.0.0.1:4097"
 clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
 carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
+modelo = "opencode/subq-savant-1.4-free"
+
+[[agente]]
+nombre = "pi-opencode-revisor-deepseek"
+alias = "ARGOS"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4097"
+clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "1.19.6"
+modelo = "opencode/deepseek-v4.1-flash-free"
 
 
 [[modelo]]

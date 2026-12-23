@@ -224,6 +224,7 @@ class Lote:
         self.iniciar()
         self.p.estado["pausa"] = None
         self._renuevan = []
+        self._sin_cupo: dict[str, list[str]] = {"worker": [], "revisor": []}  # modelos agotados en la corrida
         self._fuera = {"worker": {}, "revisor": {}}  # en cada corrida se prueba otra vez desde el primero
         for quien in ("worker", "revisor"):
             self.p.estado[f"agente_{quien}"] = self.agentes[quien][0].nombre
@@ -324,7 +325,8 @@ class Lote:
             hora = datetime.fromtimestamp(renueva).strftime("%H:%M")
             espera = min(espera, max(60.0, renueva - time.time() + MARGEN_RENOVACION_S))
             despues = f"El cupo se renueva hacia las {hora}: si no respondes, vuelvo a probar entonces."
-        texto = (f"el lote {self.id} se pausó porque se agotó el cupo del {quien} en la tarea {pausa['tarea']}. "
+        modelo = f" (modelo {pausa['modelo']})" if pausa.get("modelo") else ""
+        texto = (f"el lote {self.id} se pausó porque se agotó el cupo del {quien}{modelo} en la tarea {pausa['tarea']}. "
                  f"¿Qué hago? {despues}"
                  "\nPlan de pago o Claude con costo: son decisiones tuyas fuera de Telegram.")
         respuesta, fuente = _avisos.decidir(p, c.avisos, pausa["tarea"], quien, texto, opciones, espera,
@@ -352,8 +354,14 @@ class Lote:
         self.p.guardar()
         self.p.anotar("intento_fallido", tarea=tarea.id, intento=len(t["fallos"]), motivo=motivo[:600])
 
+    def _anotar_sin_cupo(self, quien: str, modelo: str) -> None:
+        if modelo not in self._sin_cupo[quien]:
+            self._sin_cupo[quien].append(modelo)
+
     def _pausar(self, tarea: TareaLote, t: dict, quien: str, motivo: str, evento: str = "pausa_por_cupo") -> str:
         self.p.estado["pausa"] = {"tarea": tarea.id, "quien": quien, "motivo": motivo[:300], "evento": evento}
+        if evento == "pausa_por_cupo" and self._sin_cupo[quien]:
+            self.p.estado["pausa"]["modelo"] = ", ".join(self._sin_cupo[quien])
         if evento == "pausa_por_cupo" and self._renuevan:
             self.p.estado["pausa"]["renueva"] = min(self._renuevan)  # basta con que vuelva una máquina
         self.p.guardar()
@@ -432,6 +440,7 @@ class Lote:
                     self.p.anotar("worker_termino", tarea=tarea.id, estado=r.estado, segundos=r.segundos,
                                   modelo=modelo, agente=ag.nombre, tokens=tokens)
                     if r.estado == "limite_cupo":
+                        self._anotar_sin_cupo("worker", modelo)
                         t["estado"] = PENDIENTE
                         if self._cambiar("worker", tarea, r.motivo, por_cupo=True, renueva=r.renueva):
                             continue  # el mismo intento, desde cero, en la otra máquina
@@ -553,9 +562,10 @@ class Lote:
                     return _revisor.Revision("pausa_cupo", f"sin cupo, y el respaldo no responde: {e}",
                                              segundos=round(segundos, 1), tokens=tokens)
                 raise
-            if rev.decision == "pausa_cupo" and self._cambiar("revisor", tarea, rev.motivo, por_cupo=True,
-                                                               renueva=rev.renueva):
-                continue
+            if rev.decision == "pausa_cupo":
+                self._anotar_sin_cupo("revisor", modelo)
+                if self._cambiar("revisor", tarea, rev.motivo, por_cupo=True, renueva=rev.renueva):
+                    continue
             return rev
 
     def _integrar(self, tarea: TareaLote, t: dict) -> None:

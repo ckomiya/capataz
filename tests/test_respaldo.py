@@ -104,6 +104,8 @@ def test_el_aviso_dice_cuando_se_renueva_el_cupo(tmp_path, repo, paquete, monkey
     lote.agentes["worker"] = [Agente("pi-worker", SinCupoHasta(tmp_path / "trabajo"))]
     assert lote.ejecutar() == "pausado"
     assert lote.p.estado["pausa"]["renueva"] == hora
+    modelo = lote.p.estado["pausa"]["modelo"]
+    assert modelo and f"(modelo {modelo})" in preguntas[0][0]
     texto, espera = preguntas[0]
     assert time.strftime("%H:%M", time.localtime(hora)) in texto and 3600 < espera < 3800
     assert len(preguntas) == 1, "sin el aviso de «12 horas sin respuesta»"
@@ -235,6 +237,23 @@ def test_servicio_de_carpeta_con_clave(tmp_path):
         shutil.copy(origen / "a.txt", vuelta / "a.txt")
         t.recibir(vuelta, enviados)
         assert (vuelta / "b.txt").read_bytes() == b"nuevo"
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+
+
+def test_un_puente_recien_abierto_no_devuelve_su_carpeta_vacia(tmp_path):
+    # Reiniciado a media tarea, su carpeta está vacía: recibirla borraría los archivos enviados.
+    vuelta = tmp_path / "v"
+    vuelta.mkdir()
+    (vuelta / "a.txt").write_bytes(b"hola")
+    servidor = puente.servidor_carpeta(0, tmp_path / "r", "secreta")
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        t = cp.Transporte(f"http://127.0.0.1:{servidor.server_address[1]}", "secreta")
+        with pytest.raises(cp.ErrorCarpeta, match="409"):
+            t.recibir(vuelta, ["a.txt"])
+        assert (vuelta / "a.txt").read_bytes() == b"hola"
     finally:
         servidor.shutdown()
         servidor.server_close()
