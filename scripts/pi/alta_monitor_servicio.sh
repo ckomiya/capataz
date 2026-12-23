@@ -82,5 +82,6 @@ for x in lotes:
     print(f"  {x['carpeta']}: {x['resultado']}")
 PY
 echo "Para verlo desde el celular (primero mira que no pise nada: tailscale serve status):"
-echo "  sudo tailscale serve --bg --http=$PUERTO http://127.0.0.1:$PUERTO"
+echo "  sudo tailscale serve --bg --https=8443 http://127.0.0.1:$PUERTO"
+echo "  y abre https://NOMBRE-DE-LA-PI:8443 (con http los celulares no abren direcciones ts.net)"
 echo "Nombres aceptados:${NOMBRES:+ $NOMBRES}"
