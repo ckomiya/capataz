@@ -405,7 +405,9 @@ def _etiqueta(agente: dict) -> str:
     herramienta = {"opencode": "OpenCode", "kilo": "Kilo"}.get(agente["herramienta"], agente["herramienta"])
     maquina = agente.get("maquina", "")
     modelo = agente.get("modelo", "").split("/")[-1].removesuffix(":free").removesuffix("-free")
-    return f"{herramienta} de la {'Pi' if maquina == 'pi' else maquina}" + (f" ({modelo})" if modelo else "")
+    alias = str(agente.get("alias") or "")
+    return (f"{alias}, " if alias else "") + f"{herramienta} de la {'Pi' if maquina == 'pi' else maquina}" \
+        + (f" ({modelo})" if modelo else "")
 
 
 def _canal(ficha: Path):
@@ -436,7 +438,7 @@ def _quienes(ficha: Path, worker, revisor) -> tuple[str | None, list[dict]]:
              for n in ([ns] if isinstance(ns, str) else ns)]
     for rol, nombre in pares:
         x = por_nombre.get(nombre, {})
-        agentes.append({"rol": rol, "nombre": nombre, "herramienta": x.get("herramienta"),
+        agentes.append({"rol": rol, "nombre": nombre, "alias": x.get("alias"), "herramienta": x.get("herramienta"),
                         "version": x.get("version_opencode"), "modelo": x.get("modelo"), "maquina": x.get("maquina"),
                         "sistema": sistemas.get(x.get("maquina"))})
     return datos.get("proyecto", {}).get("nombre"), agentes

@@ -423,3 +423,30 @@ def test_la_ficha_avisa_si_falta_el_chat(tmp_path):
     ficha.write_text("\n".join(l for l in texto.splitlines() if "chat_id" not in l) + "\n", encoding="utf-8")
     res = validar_ficha(ficha)
     assert res.errores == [] and any("chat_id" in a for a in res.avisos)
+
+
+def test_el_enlace_del_pr_puede_llevar_titulo_y_descripcion():
+    from urllib.parse import parse_qs, urlsplit
+    remoto = "git@github.com:ckomiya/demo.git"
+    enlace = avisos.enlace_comparar(remoto, "main", "lote-L-1", "Lote L-1", ["- T1 sumar & restar: APROBADA"])
+    campos = parse_qs(urlsplit(enlace).query)
+    assert campos["expand"] == ["1"] and campos["title"] == ["Lote L-1"]
+    assert campos["body"] == ["- T1 sumar & restar: APROBADA"]
+    largo = avisos.enlace_comparar(remoto, "main", "lote-L-1", "Lote L-1", [f"- T{i} " + "á" * 60 for i in range(40)])
+    assert len(largo) <= avisos.MAX_ENLACE and "resto en informe.md" in parse_qs(urlsplit(largo).query)["body"][0]
+
+
+def test_la_descripcion_del_pr_dice_como_quedo_cada_tarea():
+    from capataz.informes import descripcion_pr
+    estado = {"lote": "L-1", "tareas": [{"id": "T1", "titulo": "sumar", "estado": "aprobada", "intentos": 1},
+                                        {"id": "T2", "titulo": "restar", "estado": "escalada", "intentos": 3}]}
+    titulo, lineas = descripcion_pr(estado)
+    assert titulo == "Lote L-1" and "1 de 2 tareas aprobadas" in lineas[0]
+    assert "- T2 restar: ESCALADA a Claude, intentos: 3" in lineas and "NO está en este PR" in lineas[-1]
+
+
+def test_el_alias_del_agente_sale_en_su_etiqueta():
+    from capataz.cli import _etiqueta
+    agente = {"herramienta": "opencode", "maquina": "pi", "modelo": "opencode/x-free"}
+    assert _etiqueta({**agente, "alias": "MORBIUS"}) == "MORBIUS, OpenCode de la Pi (x)"
+    assert _etiqueta(agente) == "OpenCode de la Pi (x)"

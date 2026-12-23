@@ -69,6 +69,19 @@ def informe_md(estado: dict, registro: list[dict]) -> str:
     return "\n".join(lineas) + "\n"
 
 
+def descripcion_pr(estado: dict) -> tuple[str, list[str]]:
+    """Título y líneas de la descripción del PR de un lote: qué tareas trae y cómo quedó cada una."""
+    tareas = estado["tareas"]
+    aprobadas = sum(1 for t in tareas if t["estado"] == "aprobada")
+    lineas = [f"Lote {estado['lote']} hecho con el capataz: {aprobadas} de {len(tareas)} tareas aprobadas.", ""]
+    for t in tareas:
+        titulo = (t.get("titulo") or "sin título")[:80]
+        lineas.append(f"- {t['id']} {titulo}: {NOMBRES.get(t['estado'], t['estado'])}, intentos: {t.get('intentos', 0)}")
+    if aprobadas < len(tareas):
+        lineas += ["", "Lo que no quedó aprobado NO está en este PR."]
+    return f"Lote {estado['lote']}", lineas
+
+
 def escribir(pizarra_dir: Path, id_lote: str, tareas: list[TareaLote]) -> None:
     estado = json.loads((pizarra_dir / "estado.json").read_text(encoding="utf-8"))
     (pizarra_dir / "plan.md").write_text(plan_md(id_lote, tareas), encoding="utf-8")

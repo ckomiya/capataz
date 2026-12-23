@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 ETIQUETAS = {"esperar": "Esperar", "otro_modelo": "Usar otro modelo aprobado", "parar": "Parar el lote"}
 ESPERA_MAX_S = 12 * 3600
@@ -104,10 +105,29 @@ def canal_desde_ficha(avisos: dict | None, abrir=None) -> tuple[Telegram | None,
     return Telegram(avisos["token_archivo"], chat, abrir=abrir), ""
 
 
-def enlace_comparar(remoto: str | None, principal: str, rama: str) -> str | None:
-    """Enlace de GitHub para abrir el PR de la rama del lote, o None si el remoto no es de GitHub."""
+MAX_ENLACE = 1800  # el enlace viaja dentro de un aviso de Telegram, que se corta a los 3900 caracteres
+
+
+def enlace_comparar(remoto: str | None, principal: str, rama: str, titulo: str = "",
+                    lineas: list[str] | tuple = ()) -> str | None:
+    """Enlace de GitHub para abrir el PR de la rama del lote, o None si el remoto no es de GitHub.
+
+    Con `titulo` y `lineas`, el PR se abre con esos campos ya escritos. Si el enlace queda muy largo se quitan
+    líneas del final.
+    """
     m = re.fullmatch(r"(?:git@github\.com:|https://github\.com/)([\w.-]+)/([\w.-]+?)(?:\.git)?", remoto or "")
-    return f"https://github.com/{m.group(1)}/{m.group(2)}/compare/{principal}...{rama}?expand=1" if m else None
+    if not m:
+        return None
+    enlace = f"https://github.com/{m.group(1)}/{m.group(2)}/compare/{principal}...{rama}?expand=1"
+    if not titulo:
+        return enlace
+    quedan = list(lineas)
+    while True:
+        cuerpo = "\n".join(quedan + (["(resto en informe.md)"] if len(quedan) < len(lineas) else []))
+        completo = enlace + "&" + urlencode({"title": titulo, "body": cuerpo}, quote_via=quote)
+        if len(completo) <= MAX_ENLACE or not quedan:
+            return completo
+        quedan.pop()
 
 
 # --- respuestas por archivo (plan B) -------------------------------------------------------------------
