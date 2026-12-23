@@ -149,6 +149,8 @@ Corre la compuerta; si aprueba, manda al revisor el diff, la salida real de pyte
 
 `scripts/prueba_revisor.py` comprueba que el revisor rechace código malo: le manda un cambio bueno y cinco con defectos que pasan la compuerta (la orden para la Pi está al inicio del archivo).
 
+`sudo sh scripts/pi/alta_openrouter.sh` guarda una clave de OpenRouter para el revisor de OpenCode (la pide sin mostrarla). Antes de poner un modelo suyo en una ficha, examínalo con `prueba_revisor.py --agente pi-opencode-revisor --modelo openrouter/...`.
+
 ### Director de lote (paso 5)
 
 ```

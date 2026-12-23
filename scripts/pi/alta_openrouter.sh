@@ -1,0 +1,33 @@
+#!/bin/sh
+# Da la clave de OpenRouter al revisor de OpenCode en la Pi. Como ckomiya, sin un lote en marcha:
+#   sudo sh /home/capataz/capataz/scripts/pi/alta_openrouter.sh
+# Pide la clave sin mostrarla y la guarda en un archivo que solo root puede leer; systemd se la pasa al servidor
+# del revisor. Repetirlo cambia la clave. No la imprime ni la deja en el historial.
+# Para quitarlo: borrar /etc/capataz/openrouter-revisor.env y
+# /etc/systemd/system/opencode-revisor.service.d/openrouter.conf, y correr «sudo systemctl daemon-reload».
+set -eu
+[ "$(id -u)" = 0 ] || { echo "correr con sudo"; exit 1; }
+[ -f /etc/systemd/system/opencode-revisor.service ] || { echo "falta opencode-revisor (corre instalar.sh)"; exit 1; }
+[ ! -e /home/capataz/trabajo-pendiente.json ] || { echo "hay un lote pendiente o en marcha: espera a que termine"; exit 1; }
+
+printf 'Pega la clave de OpenRouter (no se verá) y pulsa Enter: '
+trap 'stty echo 2>/dev/null || true' EXIT
+trap 'exit 1' INT TERM
+stty -echo 2>/dev/null || true
+IFS= read -r CLAVE
+stty echo 2>/dev/null || true
+echo
+case "$CLAVE" in
+    sk-or-*) ;;
+    *) echo "eso no parece una clave de OpenRouter (empiezan con sk-or-); no se guardó nada"; exit 1 ;;
+esac
+
+install -d -m 700 /etc/capataz
+( umask 077; printf 'OPENROUTER_API_KEY=%s\n' "$CLAVE" > /etc/capataz/openrouter-revisor.env )
+mkdir -p /etc/systemd/system/opencode-revisor.service.d
+printf '[Service]\nEnvironmentFile=-/etc/capataz/openrouter-revisor.env\n' \
+    > /etc/systemd/system/opencode-revisor.service.d/openrouter.conf
+chmod 644 /etc/systemd/system/opencode-revisor.service.d/openrouter.conf
+systemctl daemon-reload
+systemctl try-restart opencode-revisor.service
+echo "Guardada. El revisor de OpenCode ya puede usar modelos de OpenRouter."
