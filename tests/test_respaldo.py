@@ -104,6 +104,8 @@ def test_el_aviso_dice_cuando_se_renueva_el_cupo(tmp_path, repo, paquete, monkey
     lote.agentes["worker"] = [Agente("pi-worker", SinCupoHasta(tmp_path / "trabajo"))]
     assert lote.ejecutar() == "pausado"
     assert lote.p.estado["pausa"]["renueva"] == hora
+    modelo = lote.p.estado["pausa"]["modelo"]
+    assert modelo and f"(modelo {modelo})" in preguntas[0][0]
     texto, espera = preguntas[0]
     assert time.strftime("%H:%M", time.localtime(hora)) in texto and 3600 < espera < 3800
     assert len(preguntas) == 1, "sin el aviso de «12 horas sin respuesta»"
