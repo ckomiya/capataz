@@ -179,7 +179,7 @@ python -m pytest -q
 
 ### Respaldo en otra máquina (puente)
 
-Si el OpenCode principal no responde o se queda sin cupo, el capataz sigue con el siguiente de la ficha: el orden de los `[[agente]]` es el orden de preferencia, para worker y para revisor. La tarea empieza de cero en la otra máquina, no cuenta como fallo, y llega un aviso por Telegram. Cada vez que el lote se vuelve a correr se prueba otra vez desde el principal. Hoy solo `ficha-monitor.toml` trae la laptop. En esa ficha el worker va Pi (subq, deepseek), Kilo, laptop (subq, deepseek) y el revisor Kilo, Pi (subq, deepseek), laptop. Para cambiar de modelo sin cambiar de máquina se repite el agente con otro `modelo` y la misma `api`.
+Si el OpenCode principal no responde o se queda sin cupo, el capataz sigue con el siguiente de la ficha: el orden de los `[[agente]]` es el orden de preferencia, para worker y para revisor. La tarea empieza de cero en la otra máquina, no cuenta como fallo, y llega un aviso por Telegram. Cada vez que el lote se vuelve a correr se prueba otra vez desde el principal. Hoy ninguna ficha trae agentes en la laptop: se añaden como `[[agente]]` con `maquina = "laptop"`, `api` `http://127.0.0.1:4098` (worker, con `api_archivos` `http://127.0.0.1:4100`) o `:4099` (revisor) y `clave_api_archivo = "~/.config/capataz/puente_clave"`. En `ficha-monitor.toml` el worker va Pi (subq, deepseek), Kilo y el revisor Kilo, Pi (subq, deepseek). Para cambiar de modelo sin cambiar de máquina se repite el agente con otro `modelo` y la misma `api`.
 
 La laptop inicia la conexión; la Pi no recibe acceso a ella. El worker de la laptop solo edita archivos (todo comando está prohibido): las pruebas, la compuerta y los commits siguen en la Pi. Hace falta un OpenCode 1.19.x en la laptop.
 
