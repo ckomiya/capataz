@@ -378,7 +378,8 @@ def _agentes(ficha: Path, nombres: list[str]) -> list:
         transporte = None
         if datos.get("api_archivos"):
             transporte = Transporte(datos["api_archivos"], cliente.clave)
-        res.append(_lote.Agente(nombre, cliente, transporte, datos.get("modelo"), _etiqueta(datos)))
+        res.append(_lote.Agente(nombre, cliente, transporte, datos.get("modelo"), _etiqueta(datos),
+                                datos.get("api")))
     return res
 
 
@@ -386,7 +387,8 @@ def _etiqueta(agente: dict) -> str:
     """Herramienta y máquina, para que el aviso se entienda sin conocer los nombres de la ficha."""
     herramienta = {"opencode": "OpenCode", "kilo": "Kilo"}.get(agente["herramienta"], agente["herramienta"])
     maquina = agente.get("maquina", "")
-    return f"{herramienta} de la {'Pi' if maquina == 'pi' else maquina}"
+    modelo = agente.get("modelo", "").split("/")[-1].removesuffix(":free").removesuffix("-free")
+    return f"{herramienta} de la {'Pi' if maquina == 'pi' else maquina}" + (f" ({modelo})" if modelo else "")
 
 
 def _canal(ficha: Path):

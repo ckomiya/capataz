@@ -345,3 +345,12 @@ def test_el_revisor_con_modelo_propio(tmp_path, repo, paquete):
     lote.agentes["revisor"] = [Agente("pi-revisor", Revisor()), Agente("kilo-revisor", Revisor(), modelo="kilo/x:free")]
     assert lote.ejecutar() == "terminado"
     assert pedidos == ["opencode/r1", "kilo/x:free", "kilo/x:free"]
+
+
+def test_si_el_servidor_no_responde_caen_todas_sus_entradas(tmp_path, repo, paquete):
+    lote, _ = montar(tmp_path, repo, paquete, {})
+    lote.agentes["worker"] = [Agente("pi-worker", None, servidor="a"), Agente("pi-worker-deepseek", None, servidor="a"),
+                              Agente("laptop-worker", None, servidor="b")]
+    lote.iniciar()
+    assert lote._cambiar("worker", lote.tareas[0], "no responde", caido=True)
+    assert lote._agente("worker").nombre == "laptop-worker"

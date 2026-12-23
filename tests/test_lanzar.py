@@ -121,9 +121,10 @@ def test_los_agentes_salen_de_la_ficha_en_orden(tmp_path):
     r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA="ejemplos/pi/ficha-monitor.toml", **entorno)
     assert r.returncode == 0, r.stderr + r.stdout
     args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
-    for rol in ("worker", "revisor"):
-        nombres = [args[i + 1] for i, x in enumerate(args) if x == f"--agente-{rol}"]
-        assert nombres == [f"pi-{rol}", f"laptop-{rol}", f"kilo-{rol}"]
+    orden = {rol: [args[i + 1] for i, x in enumerate(args) if x == f"--agente-{rol}"] for rol in ("worker", "revisor")}
+    assert orden["worker"] == ["pi-worker", "pi-worker-deepseek", "kilo-worker", "laptop-worker",
+                               "laptop-worker-deepseek"]
+    assert orden["revisor"] == ["kilo-revisor", "pi-revisor", "pi-revisor-deepseek", "laptop-revisor"]
 
 
 def test_la_ficha_con_puente_es_valida_y_un_respaldo_sin_clave_se_salta(tmp_path, monkeypatch, capsys):
@@ -141,4 +142,5 @@ def test_la_ficha_con_puente_es_valida_y_un_respaldo_sin_clave_se_salta(tmp_path
     (carpeta / "puente_clave").chmod(0o600)
     agentes = _agentes(ficha, ["pi-worker", "laptop-worker"])
     assert agentes[0].transporte is None and agentes[1].transporte is not None
-    assert [a.etiqueta for a in agentes] == ["OpenCode de la Pi", "OpenCode de la laptop"]
+    assert [a.etiqueta for a in agentes] == ["OpenCode de la Pi (subq-savant-1.4)",
+                                          "OpenCode de la laptop (subq-savant-1.4)"]

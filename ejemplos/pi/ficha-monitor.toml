@@ -25,8 +25,11 @@ nombre = "laptop"
 sistema = "windows"
 disponibilidad = "cuando el puente está abierto"
 
-# Respaldo en la laptop (capataz puente). El orden de los [[agente]] es el orden de preferencia:
-# para que mande la laptop, pon estos dos antes que los de la Pi.
+# El orden de los agentes es el orden de preferencia de cada rol: si uno se queda sin cupo, mudo o sin respuesta,
+# sigue el siguiente. Dos entradas con la misma «api» son el mismo servidor con otro modelo.
+# Worker: Pi (subq, deepseek), Kilo, laptop (subq, deepseek). Revisor: Kilo, Pi (subq, deepseek), laptop.
+# La laptop solo entra con `capataz puente` abierto. Kilo corre en la Pi (scripts/pi/alta_kilo.sh) y sus modelos
+# gratuitos pueden registrar lo que reciben: solo para proyectos sin claves ni datos personales.
 
 [[agente]]
 nombre = "pi-worker"
@@ -38,45 +41,20 @@ api = "http://127.0.0.1:4096"
 clave_api_archivo = "~/.config/capataz/opencode_clave_worker"   # clave propia: el worker no debe conocer la del revisor
 carpeta_trabajo = "/srv/trabajo-worker"
 version_opencode = "1.19.6"
-
+modelo = "opencode/subq-savant-1.4-free"
 
 [[agente]]
-nombre = "pi-revisor"
+nombre = "pi-worker-deepseek"
 maquina = "pi"
-herramienta = "opencode"
-roles = ["revisor"]
-estado = "activo"
-api = "http://127.0.0.1:4097"
-clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
-carpeta_trabajo = "/srv/revisor-trabajo"
-version_opencode = "1.19.6"
-
-[[agente]]
-nombre = "laptop-worker"
-maquina = "laptop"
 herramienta = "opencode"
 roles = ["worker"]
 estado = "activo"
-api = "http://127.0.0.1:4098"
-api_archivos = "http://127.0.0.1:4100"
-clave_api_archivo = "~/.config/capataz/puente_clave"
-carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+api = "http://127.0.0.1:4096"
+clave_api_archivo = "~/.config/capataz/opencode_clave_worker"   # clave propia: el worker no debe conocer la del revisor
+carpeta_trabajo = "/srv/trabajo-worker"
 version_opencode = "1.19.6"
+modelo = "opencode/deepseek-v4.1-flash-free"
 
-[[agente]]
-nombre = "laptop-revisor"
-maquina = "laptop"
-herramienta = "opencode"
-roles = ["revisor"]
-estado = "activo"
-api = "http://127.0.0.1:4099"
-clave_api_archivo = "~/.config/capataz/puente_clave"
-carpeta_trabajo = "~/.capataz-puente/carpeta-revisor"   # en la laptop
-version_opencode = "1.19.6"
-
-
-# Tercer respaldo: Kilo en la Pi, con modelos propios (scripts/pi/alta_kilo.sh). Sus modelos gratuitos pueden
-# registrar lo que reciben: solo para proyectos sin claves ni datos personales.
 [[agente]]
 nombre = "kilo-worker"
 maquina = "pi"
@@ -90,6 +68,32 @@ version_opencode = "7.11.2"
 modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
 
 [[agente]]
+nombre = "laptop-worker"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+version_opencode = "1.19.6"
+modelo = "opencode/subq-savant-1.4-free"
+
+[[agente]]
+nombre = "laptop-worker-deepseek"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+version_opencode = "1.19.6"
+modelo = "opencode/deepseek-v4.1-flash-free"
+
+[[agente]]
 nombre = "kilo-revisor"
 maquina = "pi"
 herramienta = "kilo"
@@ -100,6 +104,42 @@ clave_api_archivo = "~/.config/capataz/kilo_clave_revisor"
 carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "7.11.2"
 modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
+
+[[agente]]
+nombre = "pi-revisor"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4097"
+clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "1.19.6"
+modelo = "opencode/subq-savant-1.4-free"
+
+[[agente]]
+nombre = "pi-revisor-deepseek"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4097"
+clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "1.19.6"
+modelo = "opencode/deepseek-v4.1-flash-free"
+
+[[agente]]
+nombre = "laptop-revisor"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4099"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-revisor"   # en la laptop
+version_opencode = "1.19.6"
+modelo = "opencode/subq-savant-1.4-free"
 
 [[modelo]]
 id = "opencode/deepseek-v4.1-flash-free"
