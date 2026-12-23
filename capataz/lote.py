@@ -287,7 +287,11 @@ class Lote:
         texto = f"Lote {self.id} terminado: " + ", ".join(partes) + "."
         subida = any(r["evento"] == "rama_subida" and r.get("rama") == self.rama
                      for r in _leer_registro(self.p.ruta_registro))
-        enlace = _avisos.enlace_comparar(self.cfg.remoto, self.cfg.rama_principal, self.rama) if subida else None
+        enlace = None
+        if subida:
+            from .informes import descripcion_pr
+            titulo, lineas = descripcion_pr(self.p.estado)
+            enlace = _avisos.enlace_comparar(self.cfg.remoto, self.cfg.rama_principal, self.rama, titulo, lineas)
         self._avisar(texto + (f"\nPara abrir el PR: {enlace}" if enlace else ""))
 
     def _siguiente_modelo(self, quien: str):
