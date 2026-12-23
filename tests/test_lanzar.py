@@ -175,3 +175,14 @@ def test_lanzar_deja_el_equipo_de_la_ficha_sin_claves_ni_direcciones(tmp_path):
     assert datos["roles"]["worker"][0]["modelo"] == "opencode/subq-savant-1.4-free"
     assert "127.0.0.1" not in texto and "clave" not in texto and "~" not in texto
     assert ruta.stat().st_mode & 0o777 == 0o640
+
+
+def test_la_ficha_de_prueba_de_la_laptop_solo_usa_workers_de_la_laptop(tmp_path):
+    casa, _, _, entorno = preparar(tmp_path, "ficha-prueba-laptop.toml")
+    assert not validar_ficha(PI / "ficha-prueba-laptop.toml").errores
+    r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA="ejemplos/pi/ficha-prueba-laptop.toml", **entorno)
+    assert r.returncode == 0, r.stderr + r.stdout
+    args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
+    assert [args[i + 1] for i, x in enumerate(args) if x == "--agente-worker"] == ["laptop-worker",
+                                                                                 "laptop-worker-deepseek"]
+    assert "--remoto" not in args
