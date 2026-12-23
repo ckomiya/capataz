@@ -448,7 +448,8 @@ class Lote:
                         return self._pausar(tarea, t, "worker", r.motivo)
                     if r.estado == "sin_conexion":
                         raise ErrorApi(r.motivo)
-                    if r.estado == "sin_actividad" and ag.modelo:  # no tiene otro modelo: otro agente
+                    # mudo o con error (p. ej. su proveedor caído) y sin otro modelo: otro agente; si no queda, es un fallo
+                    if r.estado in ("sin_actividad", "error") and ag.modelo:
                         t["estado"] = PENDIENTE
                         if self._cambiar("worker", tarea, r.motivo):
                             continue
