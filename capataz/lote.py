@@ -553,7 +553,8 @@ class Lote:
                     self.p.anotar("revisor_sin_respuesta", tarea=tarea.id, modelo=modelo, motivo=rev.motivo[:200])
                 if rev.estado_tarea == "sin_conexion":
                     raise ErrorApi(rev.motivo)
-                if ag.modelo and rev.estado_tarea == "sin_actividad" and self._cambiar("revisor", tarea, rev.motivo):
+                # Un error del revisor (p. ej. su proveedor caído) no es un juicio sobre el trabajo: revisa el respaldo.
+                if ag.modelo and rev.estado_tarea in ("sin_actividad", "error") and self._cambiar("revisor", tarea, rev.motivo):
                     continue
             except ErrorApi as e:
                 if self._cambiar("revisor", tarea, str(e), caido=True):
