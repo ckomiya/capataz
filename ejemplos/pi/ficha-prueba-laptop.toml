@@ -1,0 +1,90 @@
+# Prueba de la laptop como worker principal. A propósito sin worker en la Pi: si la laptop falla, el lote se pausa en
+# vez de seguir en silencio con otro. Lanzar sin SUBIR=1:
+#   FICHA=ejemplos/pi/ficha-prueba-laptop.toml sh scripts/pi/lanzar.sh /srv/pizarras/prueba-laptop L-003
+[proyecto]
+nombre = "prueba-laptop"   # repo gastos-exp; nombre aparte para distinguirlo en el monitor
+etapa = "mvp"                 # mvp | crecimiento | mantenimiento
+criticidad = "prototipo"      # prototipo | critico
+prioridad = "cuota"           # cuota | rapidez
+cuota_max_lote = 200000       # tokens ponderados de Claude por lote
+proveedores_permitidos = ["opencode"]
+rama_principal = "main"
+hogar_control = "pi"          # máquina donde vive el capataz
+remoto = "git@github.com:ckomiya/gastos-exp.git"
+clon = "~/gastos-lote"        # copia del proyecto en la cuenta capataz
+clave_ssh_archivo = "~/.ssh/gastos_exp_escritura"   # la ruta, nunca la llave
+
+[[maquina]]
+nombre = "pi"
+sistema = "linux"
+ram_gb = 16
+ram_libre_gb = 12
+disco_libre_gb = 40
+disponibilidad = "siempre"
+
+[[maquina]]
+nombre = "laptop"
+sistema = "windows"
+disponibilidad = "cuando el puente está abierto"
+
+[[agente]]
+nombre = "laptop-worker"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+version_opencode = "1.19.6"
+modelo = "opencode/subq-savant-1.4-free"
+
+[[agente]]
+nombre = "laptop-worker-deepseek"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+version_opencode = "1.19.6"
+modelo = "opencode/deepseek-v4.1-flash-free"
+
+[[agente]]
+nombre = "pi-revisor"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["revisor"]
+estado = "activo"
+api = "http://127.0.0.1:4097"
+clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "1.19.6"
+
+
+[[modelo]]
+id = "opencode/deepseek-v4.1-flash-free"
+grupo_cupo = "zen-gratis-1"
+gratuito = true
+aprobado = true
+roles = ["worker", "revisor"]
+
+[[modelo]]
+id = "opencode/subq-savant-1.4-free"
+grupo_cupo = "zen-gratis-2"
+gratuito = true
+aprobado = true
+roles = ["revisor", "worker"]
+
+[lider]                       # opcional; solo para mostrarlo en la pizarra
+herramienta = "claude-code"
+maquina = "laptop"
+sistema = "windows"
+
+[avisos]
+canal = "telegram"
+token_archivo = "~/.config/capataz/telegram_token"
+chat_id_archivo = "~/.config/capataz/telegram_chat_id"   # el número de tu chat con el bot; solo ese chat manda
