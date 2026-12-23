@@ -12,7 +12,7 @@ cd ~/capataz || exit 1
 python3 -m capataz lote ejemplos/orquesta/lotes/L-L2 \
   --repo ~/gastos-lote --trabajo /srv/trabajo-worker --pizarra "$PIZARRA" \
   --ficha ejemplos/pi/ficha.toml --reglas ejemplos/pi/reglas.toml \
-  --agente-worker pi-worker --agente-revisor pi-revisor \
+  --agente-worker pi-opencode-worker --agente-revisor pi-opencode-revisor \
   --modelo opencode/subq-savant-1.4-free --modelo-respaldo opencode/deepseek-v4.1-flash-free \
   --modelo-revisor opencode/subq-savant-1.4-free --modelo-revisor opencode/deepseek-v4.1-flash-free \
   --python /srv/venv-worker/bin/python --desde origin/base/L2 $SUBIDA

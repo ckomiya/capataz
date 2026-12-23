@@ -463,7 +463,7 @@ def test_se_retoma_una_pizarra_de_antes_de_estos_campos(tmp_path, repo, paquete)
 def test_quienes_salen_de_la_ficha_sin_rutas_ni_direcciones():
     from capataz.cli import _quienes
     ficha = Path(__file__).resolve().parent.parent / "ejemplos" / "pi" / "ficha.toml"
-    proyecto, agentes = _quienes(ficha, "pi-worker", "pi-revisor")
+    proyecto, agentes = _quienes(ficha, "pi-opencode-worker", "pi-opencode-revisor")
     assert proyecto == "gastos-exp"
     assert [(a["rol"], a["herramienta"], a["maquina"], a["sistema"]) for a in agentes] == [
         ("lider", "claude-code", "laptop", "windows"), ("worker", "opencode", "pi", "linux"),
