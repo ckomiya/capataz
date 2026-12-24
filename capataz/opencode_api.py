@@ -80,6 +80,57 @@ def texto_asistente(crudo: str) -> str:
     return "\n".join(trozos)
 
 
+# Herramienta de OpenCode -> lo que se le dice a quien mira el monitor
+ACCIONES = {"read": "leyendo", "edit": "editando", "multiedit": "editando", "write": "escribiendo",
+            "patch": "editando", "apply_patch": "editando", "bash": "ejecutando un comando",
+            "grep": "buscando en el código", "glob": "buscando archivos", "list": "mirando carpetas"}
+LARGO_RUTA = 120
+
+
+def _ruta_visible(ruta, raiz: str | None) -> str | None:
+    """La ruta dentro de la carpeta de trabajo; si cae fuera, solo el nombre del archivo."""
+    if not isinstance(ruta, str) or not ruta:
+        return None
+    limpia = "".join(c for c in ruta if c.isprintable()).replace("\\", "/")
+    base = str(raiz).replace("\\", "/").rstrip("/") + "/" if raiz else None
+    if base and limpia.startswith(base):
+        limpia = limpia[len(base):]
+    elif limpia.startswith(("/", "~")) or ":" in limpia or ".." in limpia.split("/"):
+        limpia = limpia.rstrip("/").rsplit("/", 1)[-1]
+    return limpia[-LARGO_RUTA:] or None
+
+
+def paso_actual(crudo: str, raiz: str | None = None) -> dict | None:
+    """Qué está haciendo el agente: acción, archivo y cuántas herramientas usó.
+
+    Solo metadatos: nunca el texto del agente, el contenido de archivos ni los comandos.
+    """
+    d = a_json(crudo)
+    if not isinstance(d, list):
+        return None
+    accion, archivo, pasos = "pensando", None, 0
+    for m in d:
+        info = m.get("info") if isinstance(m, dict) else None
+        if not isinstance(info, dict) or info.get("role") != "assistant":
+            continue
+        for p in m.get("parts") or []:
+            tipo = p.get("type") if isinstance(p, dict) else None
+            if tipo == "tool":
+                pasos += 1
+                nombre = p.get("tool")
+                accion = ACCIONES.get(nombre, "usando una herramienta") if isinstance(nombre, str) \
+                    else "usando una herramienta"
+                estado = p.get("state")
+                entrada = estado.get("input") if isinstance(estado, dict) else None
+                entrada = entrada if isinstance(entrada, dict) else {}
+                archivo = _ruta_visible(entrada.get("filePath") or entrada.get("path"), raiz)
+            elif tipo == "reasoning":
+                accion, archivo = "pensando", None
+            elif tipo == "text":
+                accion, archivo = "respondiendo", None
+    return {"accion": accion, "archivo": archivo, "pasos": pasos}
+
+
 def error_del_asistente(crudo: str) -> str:
     """Texto del error que OpenCode anota en un mensaje del asistente, o ''."""
     d = a_json(crudo)
@@ -291,6 +342,9 @@ class ClienteOpenCode:
             h = hashlib.sha256(crudo.encode()).hexdigest()
             if h != huella:
                 huella, ultimo_cambio = h, ahora
+                observador = getattr(self, "observador", None)
+                if observador:  # para el monitor; nunca decide nada
+                    observador(crudo)
             oc, entrada = self.estado_de(sid)
             if self.sin_red:
                 caido_desde = ahora if caido_desde is None else caido_desde
