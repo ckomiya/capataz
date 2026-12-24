@@ -150,20 +150,25 @@ class Lote:
                         "revisor": cfg.revisores or [Agente("revisor", cfg.revisor)]}
         self._fuera: dict = {"worker": {}, "revisor": {}}  # índice -> motivo; solo dura esta corrida
         self._renuevan: list[float] = []                   # horas de renovación de cupo vistas en esta corrida
+        self._hasta: dict = {"worker": {}, "revisor": {}}  # índice -> hora en que ese agente recupera cupo
 
     # --- respaldo entre máquinas ------------------------------------------
     def _agente(self, quien: str) -> Agente:
-        """El primero de la lista que no se haya descartado (si no queda ninguno, el último)."""
+        """El primero que no se haya descartado (si no queda ninguno, el último): el elegido por Telegram y
+        después los demás, en el orden de la ficha."""
         lista = self.agentes[quien]
-        return next((a for i, a in enumerate(lista) if i not in self._fuera[quien]), lista[-1])
+        elegido = (self.p.estado.get("elegido") or {}).get(quien)
+        orden = sorted(range(len(lista)), key=lambda i: lista[i].nombre != elegido)
+        return lista[next((i for i in orden if i not in self._fuera[quien]), orden[-1])]
 
     def _cambiar(self, quien: str, tarea: TareaLote, motivo: str, por_cupo: bool = False,
                  renueva: float | None = None, caido: bool = False) -> bool:
         """Descarta el agente actual por lo que queda de la corrida. False si no hay otro."""
-        if renueva:
-            self._renuevan.append(renueva)
         lista = self.agentes[quien]
         actual = self._agente(quien)
+        if renueva:
+            self._renuevan.append(renueva)
+            self._hasta[quien][lista.index(actual)] = renueva
         self._fuera[quien][lista.index(actual)] = "cupo" if por_cupo else "sin_conexion"
         if caido and actual.servidor:  # el mismo servidor con otro modelo tampoco va a responder
             for i, a in enumerate(lista):
@@ -226,10 +231,11 @@ class Lote:
         self.iniciar()
         self.p.estado["pausa"] = None
         self._renuevan = []
+        self._hasta = {"worker": {}, "revisor": {}}
         self._sin_cupo: dict[str, list[str]] = {"worker": [], "revisor": []}  # modelos agotados en la corrida
         self._fuera = {"worker": {}, "revisor": {}}  # en cada corrida se prueba otra vez desde el primero
         for quien in ("worker", "revisor"):
-            self.p.estado[f"agente_{quien}"] = self.agentes[quien][0].nombre
+            self.p.estado[f"agente_{quien}"] = self._agente(quien).nombre
         for tarea in self.tareas:
             t = self._t(tarea.id)
             if t["estado"] in TERMINALES:
@@ -328,7 +334,10 @@ class Lote:
         if c.avisos is None:
             return "salir"
         quien, siguiente = pausa["quien"], self._siguiente_modelo(pausa["quien"])
-        opciones = ["esperar", "reintentar"] + (["otro_modelo"] if siguiente else []) + ["parar"]
+        lista = self.agentes[quien]
+        con_lista = len(lista) > 1 and all(a.modelo for a in lista)  # agentes de la ficha: se elige uno
+        cambio = ["elegir"] if con_lista else (["otro_modelo"] if siguiente else [])
+        opciones = ["esperar", "reintentar"] + cambio + ["parar"]
         espera, despues = c.espera_respuesta_s, "Si no respondes en 12 horas, queda en espera."
         renueva = pausa.get("renueva")
         if renueva:
@@ -340,8 +349,20 @@ class Lote:
                  + ("El último respaldo también falló. " if pausa.get("respaldo_fallo") else "") +
                  f"¿Qué hago? {despues}"
                  "\nPlan de pago o Claude con costo: son decisiones tuyas fuera de Telegram.")
-        respuesta, fuente = _avisos.decidir(p, c.avisos, pausa["tarea"], quien, texto, opciones, espera,
-                                           c.sondeo_s, c.reloj, c.dormir, c.turnos)
+        while True:
+            respuesta, fuente = _avisos.decidir(p, c.avisos, pausa["tarea"], quien, texto, opciones, espera,
+                                               c.sondeo_s, c.reloj, c.dormir, c.turnos)
+            if respuesta != "elegir":
+                break
+            respuesta, fuente = self._preguntar_agente(quien, pausa["tarea"], espera)
+            if respuesta.startswith("agente"):
+                nuevo = lista[int(respuesta.removeprefix("agente"))].nombre
+                p.estado.setdefault("elegido", {})[quien] = nuevo
+                p.guardar()
+                p.anotar("agente_elegido", quien=quien, agente=nuevo)
+                return "reintentar"
+            if respuesta != "volver":
+                break
         if respuesta == "reintentar":
             p.anotar("reintento_pedido", tarea=pausa["tarea"])
             return "reintentar"  # la corrida nueva vuelve a empezar por el principal
@@ -361,6 +382,30 @@ class Lote:
         if fuente == "sin_respuesta" and not renueva:
             self._avisar(f"Lote {self.id}: sin respuesta en 12 horas. Queda pausado; se reanuda al volver a correrlo.")
         return "salir"
+
+    def _preguntar_agente(self, quien: str, tarea: str, espera: float) -> tuple[str, str]:
+        """Segunda pregunta: la lista de agentes con su estado. Devuelve como `avisos.decidir`."""
+        c, lista = self.cfg, self.agentes[quien]
+        ocupado = c.turnos.en_uso_por_otro(quien, self.p.carpeta) if c.turnos else None
+        nombres, lineas = {}, []
+        for i, a in enumerate(lista):
+            alias = a.etiqueta.split(",")[0] if a.etiqueta and "," in a.etiqueta else a.nombre
+            modelo = a.modelo.split("/")[-1].removesuffix(":free").removesuffix("-free")
+            nombres[f"agente{i}"] = f"{alias} · {modelo}"
+            if a.nombre == ocupado:
+                estado = "en uso por otro lote"
+            elif self._fuera[quien].get(i) == "cupo":
+                hasta = self._hasta[quien].get(i)
+                estado = "sin cupo" + (f" hasta {datetime.fromtimestamp(hasta):%H:%M}" if hasta else "")
+            elif i in self._fuera[quien]:
+                estado = "falló"
+            else:
+                estado = "disponible"
+            lineas.append(f"• {alias} · {modelo}: {estado}")
+        texto = (f"{self._de_quien()}¿qué agente de {quien} pruebo primero? Los demás quedan de respaldo.\n"
+                 + "\n".join(lineas))
+        return _avisos.decidir(self.p, c.avisos, tarea, f"{quien}-agente", texto, [*nombres, "volver"], espera,
+                               c.sondeo_s, c.reloj, c.dormir, c.turnos, etiquetas=nombres)
 
     def _fallo(self, tarea: TareaLote, t: dict, motivo: str) -> None:
         t["fallos"].append(motivo)
@@ -562,7 +607,7 @@ class Lote:
             try:
                 modelos = [ag.modelo] if ag.modelo else c.modelos_revisor[self.p.estado.get("modelo_revisor", 0):]
                 for modelo in modelos:
-                    with self._turno_revisor(tarea):  # la compuerta y el revisor, de a un lote
+                    with self._turno_revisor(tarea, ag):  # la compuerta y el revisor, de a un lote
                         self.p.anotar("compuerta_iniciada", tarea=tarea.id)
                         rev = c.revisar(ag.cliente, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
                                         c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas,
@@ -598,11 +643,15 @@ class Lote:
                     continue
             return rev
 
-    def _turno_revisor(self, tarea: TareaLote):
-        if self.cfg.turnos is None:
-            return nullcontext()
-        return self.cfg.turnos.cerrojo("revisor",
-                                       lambda: self.p.anotar("turno_revisor_espera", tarea=tarea.id))
+    @contextmanager
+    def _turno_revisor(self, tarea: TareaLote, ag: Agente):
+        turnos = self.cfg.turnos
+        if turnos is None:
+            yield
+            return
+        with turnos.cerrojo("revisor", lambda: self.p.anotar("turno_revisor_espera", tarea=tarea.id)):
+            with turnos.usando("revisor", ag.nombre, self.p.carpeta):
+                yield
 
     def _integrar(self, tarea: TareaLote, t: dict) -> None:
         """Avanza la rama del lote al commit aprobado. Repetirlo no cambia nada."""

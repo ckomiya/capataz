@@ -111,3 +111,12 @@ def test_el_servicio_de_los_otros_devs_vigila_su_propio_pendiente():
     pendiente = "/home/capataz/trabajo-pendiente-%i.json"
     assert pendiente in servicio_dev and pendiente in camino and "--paciente" in servicio_dev
     assert not re.search(r"^Requires=.*opencode-worker", servicio_dev, re.M)
+
+
+def test_se_sabe_que_agente_esta_usando_otro_lote(tmp_path):
+    turnos = Turnos(tmp_path / "turnos")
+    mia, otra = tmp_path / "mia", tmp_path / "otra"
+    with turnos.cerrojo("revisor"), turnos.usando("revisor", "argos", otra):
+        assert turnos.en_uso_por_otro("revisor", mia) == "argos"
+        assert turnos.en_uso_por_otro("revisor", otra) is None
+    assert turnos.en_uso_por_otro("revisor", mia) is None

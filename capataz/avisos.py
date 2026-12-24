@@ -22,7 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-ETIQUETAS = {"esperar": "Esperar", "reintentar": "Reintentar ahora", "otro_modelo": "Usar otro modelo aprobado", "parar": "Parar el lote"}
+ETIQUETAS = {"esperar": "Esperar", "reintentar": "Reintentar ahora", "otro_modelo": "Usar otro modelo aprobado",
+             "elegir": "Elegir agente", "volver": "Volver", "parar": "Parar el lote"}
 ESPERA_MAX_S = 12 * 3600
 
 
@@ -157,12 +158,14 @@ def _leer_respuesta_archivo(carpeta: Path, pregunta: int, opciones: list[str]) -
 
 # --- la pregunta -----------------------------------------------------------------------------------------
 def decidir(p, canal, tarea: str, quien: str, texto: str, opciones: list[str], espera_max_s: float = ESPERA_MAX_S,
-            sondeo_s: float = 20.0, reloj=time.monotonic, dormir=time.sleep, turnos=None) -> tuple[str, str]:
+            sondeo_s: float = 20.0, reloj=time.monotonic, dormir=time.sleep, turnos=None,
+            etiquetas: dict | None = None) -> tuple[str, str]:
     """Pregunta qué hacer y espera la respuesta. Devuelve (respuesta, fuente).
 
     fuente: telegram | archivo | sin_respuesta (pasó la espera máxima) | sin_canal. Sin respuesta la decisión es «esperar».
     `p` es la pizarra (estado, guardar, anotar, carpeta).
     """
+    nombres = {**ETIQUETAS, **(etiquetas or {})}
     preguntas = p.estado.setdefault("preguntas", [])
     q = next((x for x in preguntas if x["respuesta"] is None and x["tarea"] == tarea and x["quien"] == quien), None)
     reenviada = q is not None
@@ -182,7 +185,7 @@ def decidir(p, canal, tarea: str, quien: str, texto: str, opciones: list[str], e
 
     avisado = False
     try:
-        botones = [(f"{q['n']}:{o}" + (f":{mia}" if mia else ""), ETIQUETAS[o]) for o in opciones]
+        botones = [(f"{q['n']}:{o}" + (f":{mia}" if mia else ""), nombres[o]) for o in opciones]
         q["mensaje"] = canal.enviar(f"Pregunta {q['n']}: {texto}", botones)
         p.guardar()
         p.anotar("pregunta_enviada", pregunta=q["n"], reenviada=reenviada)
@@ -226,7 +229,7 @@ def decidir(p, canal, tarea: str, quien: str, texto: str, opciones: list[str], e
                         p.estado["telegram_offset"] = offset  # 2) avanzar el offset
                         p.guardar()
                         _olvidar(canal, offset)  # que Telegram también deje de reenviar lo ya atendido
-                        canal.confirmar_toque(str(toque.get("id", "")), f"Recibido: {ETIQUETAS[clave]}")
+                        canal.confirmar_toque(str(toque.get("id", "")), f"Recibido: {nombres[clave]}")
                         return clave, "telegram"  # 3) actuar
             if novedades:
                 p.estado["telegram_offset"] = offset
@@ -255,10 +258,10 @@ def _repartir(canal, update: dict, turnos, mia: str) -> bool:
     if not etiqueta or etiqueta == mia:
         return False
     destino = turnos.pizarra_de(etiqueta)
-    if destino and n.isdigit() and clave in ETIQUETAS:
+    if destino and n.isdigit() and (clave in ETIQUETAS or re.fullmatch(r"agente\d+", clave)):
         ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
         guardar_respuesta_archivo(destino, int(n), clave, ahora)
-        canal.confirmar_toque(str(toque.get("id", "")), f"Recibido: {ETIQUETAS[clave]}")
+        canal.confirmar_toque(str(toque.get("id", "")), f"Recibido: {ETIQUETAS.get(clave, 'agente elegido')}")
     return True
 
 
