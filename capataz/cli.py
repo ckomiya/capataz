@@ -20,6 +20,7 @@ from . import informes as _informes
 from . import lote as _lote
 from . import avisos as _avisos
 from . import servicio as _servicio
+from . import lanzador as _lanzador
 from . import lider as _lider
 
 AYUDA = """Uso:
@@ -40,9 +41,9 @@ AYUDA = """Uso:
   python3 -m capataz servicio --trabajo-pendiente ARCHIVO
   python3 -m capataz escucha --ficha FICHA [--turnos CARPETA]
   python3 -m capataz web-clave | web [--puerto 8091] [--host-permitido NOMBRE] [--pizarras CARPETA]
-  python3 -m capataz lider pedido --funciones ARCHIVO --proyecto DIR --lote L-001 [--salida F] [--ficha F] [--reglas R]
-  python3 -m capataz lider anotar --proyecto DIR --lote L-001 [--tipo pedido|cierre] [--sesion ID]... [--sin-subir]
-  python3 -m capataz lider cierre --proyecto DIR --lote L-001 [--pizarra DIR] [--salida F]
+  python3 -m capataz analista pedido --funciones ARCHIVO --proyecto DIR --lote L-001 [--salida F] [--ficha F] [--reglas R]
+  python3 -m capataz analista anotar --proyecto DIR --lote L-001 [--tipo pedido|cierre] [--sesion ID]... [--sin-subir]
+  python3 -m capataz analista cierre --proyecto DIR --lote L-001 [--pizarra DIR] [--salida F]
   python3 -m capataz compuerta REPO --desde REF --hasta REF [--tarea T1.md] [--python PY] [--tiempo SEG]
 
 validar: sin opciones, busca ficha.toml y reglas.toml dos carpetas más arriba del lote
@@ -68,7 +69,7 @@ apaga. Un fallo de Telegram se anota y no cambia el resultado.
 avisar --probar: manda un mensaje de prueba con los tres botones y muestra qué tocaste (sin lote ni cupo).
 servicio (paso 6f): lo usa systemd. Corre el lote del archivo pendiente {"args": [...]} y lo reintenta si se pausa (6 h) o si
 un servidor no responde; al terminar renombra el archivo. `lote` sale con 4 si un servidor no responde y con 5 si hay otro error.
-lider (paso 6g, en la laptop): `pedido` arma el texto para pegar en una sesión nueva de Claude Code abierta en el proyecto
+analista (paso 6g, en la laptop; `lider` sigue valiendo): `pedido` arma el texto para pegar en una sesión nueva de Claude Code abierta en el proyecto
 (ficha por defecto: ejemplos/pi/ficha.toml); `anotar`, con la sesión ya cerrada, guarda sus tokens en lotes/<id>/cuota.json y
 lo sube a la rama actual (solo paquete-* o lote-*); `cierre` arma el texto para terminar las tareas no aprobadas, leyendo la
 pizarra de origin/capataz/pizarra.
@@ -102,7 +103,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
     p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar",
-                                        "avisar", "responder", "servicio", "escucha", "web", "web-clave", "lider", "puente", "equipo"])
+                                        "avisar", "responder", "servicio", "escucha", "web", "web-clave", "lanzador", "analista", "lider", "puente", "equipo"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -175,8 +176,10 @@ def main(argv: list[str] | None = None) -> int:
         return _escucha_cmd(a, p)
     if a.orden in ("web", "web-clave"):
         return _web_cmd(a)
-    if a.orden == "lider":
+    if a.orden in ("analista", "lider"):
         return _lider_cmd(a, p)
+    if a.orden == "lanzador":
+        return _lanzador_cmd(a)
     if a.orden == "puente":
         return _puente_cmd(a, p)
     if a.orden == "equipo":
@@ -238,11 +241,17 @@ def _puente_cmd(a, p) -> int:
         return 1
 
 
+def _lanzador_cmd(a) -> int:
+    fichas = Path(__file__).resolve().parent.parent / "ejemplos" / "pi"
+    _lanzador.servir(fichas, Path.home(), Path(a.pizarras or "/srv/pizarras"))
+    return 0
+
+
 def _lider_cmd(a, p) -> int:
     if a.objetivo not in ("pedido", "anotar", "cierre"):
-        p.error("lider necesita: pedido, anotar o cierre")
+        p.error("analista necesita: pedido, anotar o cierre")
     if not (a.proyecto and a.id_lote):
-        p.error(f"lider {a.objetivo} necesita --proyecto y --lote")
+        p.error(f"analista {a.objetivo} necesita --proyecto y --lote")
     capataz = Path(__file__).resolve().parent.parent
     try:
         if a.objetivo == "anotar":
@@ -255,7 +264,7 @@ def _lider_cmd(a, p) -> int:
             raise _lider.ErrorLider(f"no existe la ficha {ficha}")
         if a.objetivo == "pedido":
             if not a.funciones:
-                p.error("lider pedido necesita --funciones")
+                p.error("analista pedido necesita --funciones")
             texto = _lider.pedido(a.funciones, a.proyecto, ficha, a.reglas or ficha.parent / "reglas.toml",
                                   a.id_lote, capataz)
         else:

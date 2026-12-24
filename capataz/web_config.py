@@ -1,7 +1,9 @@
-"""Web de configuración: agentes (su nombre, común a todos) y, por proyecto, su orden y uso. Aparte del monitor, que solo lee.
+"""Web de configuración: agentes (su nombre, común a todos) y, por proyecto, su orden y uso, y los lotes para ejecutar.
+Aparte del monitor, que solo lee.
 
 Escucha en 127.0.0.1 (se publica con Tailscale) y pide contraseña. Sin JavaScript: formularios. Solo escribe el
-archivo de ajustes y los `equipo-<proyecto>.json` que mira el monitor. No lanza lotes ni ejecuta nada.
+archivo de ajustes, los `equipo-<proyecto>.json` que mira el monitor y las solicitudes de «Ejecutar». No ejecuta nada:
+las solicitudes las cumple `capataz lanzador` (ver lanzador.py).
 """
 from __future__ import annotations
 
@@ -187,7 +189,8 @@ h1{font-size:1.25rem;margin:0}h2{font-size:.8rem;margin:1.5rem 0 .5rem;color:var
 .temas a{padding:.35rem .75rem;color:var(--suave)}.temas a[aria-current]{background:var(--azul);color:var(--sobre)}
 nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0 .5rem}nav a{border:1px solid var(--borde);background:var(--caja);border-radius:999px;padding:.45rem .9rem}
 nav a[aria-current]{background:var(--azul);border-color:var(--azul);color:var(--sobre);font-weight:600}
-.agente,.nombre,.entrada{background:var(--caja);border:1px solid var(--borde);border-radius:.8rem;padding:.7rem;margin:.5rem 0}
+.lote ul{margin:.5rem 0;padding-left:1.1rem;overflow-wrap:anywhere}
+.agente,.nombre,.entrada,.lote{background:var(--caja);border:1px solid var(--borde);border-radius:.8rem;padding:.7rem;margin:.5rem 0}
 .agente{display:grid;grid-template-columns:auto 1fr auto;gap:.8rem;align-items:center}
 .agente.principal{border-color:var(--azul);background:var(--azul-suave)}.agente.principal-revisor{border-color:var(--verde);background:var(--verde-suave)}
 .agente.apagado>div:nth-child(2){opacity:.55}.datos{min-width:0;overflow-wrap:anywhere}
@@ -226,16 +229,16 @@ def pagina_entrada(aviso: str = "", tema: str = "auto") -> bytes:
                       "<button class=primario>Entrar</button></form>", tema)
 
 
-def _menu(todas: dict[str, dict], actual: str) -> str:
-    """Dos secciones (Proyectos y Agentes); los proyectos cuelgan de la primera."""
-    en_agentes = actual == "agentes"
-    res = ("<div class=secciones>"
-           f"<a href='/'{'' if en_agentes else ' aria-current=true'}>Proyectos</a>"
-           f"<a href='/agentes'{' aria-current=true' if en_agentes else ''}>Agentes</a></div>")
-    if en_agentes:
+def _menu(todas: dict[str, dict], actual: str, seccion: str = "") -> str:
+    """Tres secciones (Proyectos, Lotes y Agentes); de las dos primeras cuelgan los proyectos."""
+    seccion = seccion or ("/agentes" if actual == "agentes" else "/")
+    res = "<div class=secciones>" + "".join(
+        f"<a href='{ruta}'{' aria-current=true' if ruta == seccion else ''}>{texto}</a>"
+        for ruta, texto in (("/", "Proyectos"), ("/lotes", "Lotes"), ("/agentes", "Agentes"))) + "</div>"
+    if seccion == "/agentes":
         return res
     return res + "<nav aria-label=Proyecto>" + "".join(
-        f"<a href='/?ficha={quote(n)}'{' aria-current=page' if n == actual else ''}>"
+        f"<a href='{seccion}?ficha={quote(n)}'{' aria-current=page' if n == actual else ''}>"
         f"{escape(str(d['proyecto'].get('nombre')))}</a>" for n, d in todas.items()) + "</nav>"
 
 
@@ -315,13 +318,88 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
     return _documento("".join(partes), tema, f"/?ficha={quote(nombre)}")
 
 
+# --- lotes ---------------------------------------------------------------------------------------------
+CATALOGO_VIEJO_S = 300
+NOMBRES_ACCION = {"ejecutar": "Ejecutar", "descartar": "No lo voy a fusionar"}
+
+
+def _lotes_de(catalogo: dict, nombre: str) -> dict | None:
+    """Lo que dejó el servicio para esa ficha; None si no hay datos o son viejos."""
+    if time.time() - float(catalogo.get("hora") or 0) > CATALOGO_VIEJO_S:
+        return None
+    return (catalogo.get("proyectos") or {}).get(nombre)
+
+
+def _tareas(lote: dict) -> str:
+    return "<ul>" + "".join(f"<li>{escape(str(t))}</li>" for t in lote["tareas"]) + "</ul>"
+
+
+def pagina_lotes(todas: dict[str, dict], nombre: str, catalogo: dict, esperando: bool, token: str,
+                 aviso: str = "", tema: str = "auto") -> bytes:
+    if nombre not in todas:
+        nombre = next(iter(todas), "")
+    partes = [_aviso(aviso), _menu(todas, nombre, "/lotes")]
+    if esperando:
+        partes.append("<meta http-equiv=refresh content=5><p class=aviso>Solicitud enviada, esperando…</p>")
+    elif catalogo.get("mensaje"):
+        partes.append(_aviso(str(catalogo["mensaje"])))
+    datos = _lotes_de(catalogo, nombre)
+    if datos is None:
+        partes.append("<p>Sin datos de los lotes: el servicio capataz-lanzador no está respondiendo.</p>")
+    else:
+        partes.append(_aviso(datos.get("aviso", "")))
+        if not datos["lotes"]:
+            partes.append("<p>No hay lotes en la rama principal.</p>")
+        for lote in reversed(datos["lotes"]):
+            estado, ident = lote["estado"], escape(lote["id"])
+            partes.append(f"<div class=lote><div><b>{ident}</b><span class=marca>{escape(estado.capitalize())}</span>"
+                          f"</div>{_tareas(lote)}")
+            if lote["bloqueo"]:
+                partes.append(f"<p class=aviso>{escape(lote['bloqueo'])}</p>")
+            ocultos = (f"<input type=hidden name=ficha value='{escape(nombre)}'>"
+                       f"<input type=hidden name=lote value='{ident}'>")
+            if estado == "pendiente" and not lote["bloqueo"]:
+                opciones = "".join(f"<option value='{escape(m)}'>{escape(nombre_maquina(m))}</option>"
+                                   for m in datos["maquinas"])
+                partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=ejecutar>"
+                              f"<select name=dev aria-label='Máquina para {ident}'>{opciones}</select> "
+                              "<button class=primario>Ejecutar</button></form>")
+            elif estado in ("sin fusionar", "detenido"):
+                partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=descartar>"
+                              f"<button>{NOMBRES_ACCION['descartar']}</button></form>")
+            partes.append("</div>")
+    return _documento("".join(partes) + _salir(token), tema, f"/lotes?ficha={quote(nombre)}")
+
+
+def pagina_confirmar(todas: dict[str, dict], catalogo: dict, pedido: dict, token: str, tema: str = "auto") -> bytes:
+    nombre, accion = pedido.get("ficha", ""), pedido.get("accion", "")
+    datos = _lotes_de(catalogo, nombre) if nombre in todas else None
+    lote = next((x for x in (datos or {}).get("lotes", []) if x["id"] == pedido.get("lote")), None)
+    dev = pedido.get("dev", "")
+    if lote is None or accion not in NOMBRES_ACCION or (accion == "ejecutar" and dev not in datos["maquinas"]):
+        return pagina_lotes(todas, nombre, catalogo, False, token, "Ese lote ya no se puede elegir.", tema)
+    detalle = [f"<h2>{NOMBRES_ACCION[accion]}: {escape(lote['id'])}</h2>",
+               f"<p>Proyecto <b>{escape(datos['proyecto'])}</b></p>"]
+    if accion == "ejecutar":
+        detalle.append(f"<p>Máquina <b>{escape(nombre_maquina(dev))}</b></p>")
+    else:
+        detalle.append("<p>Sus archivos dejan de retener a otros lotes. La rama no se borra.</p>")
+    ocultos = "".join(f"<input type=hidden name={k} value='{escape(v)}'>" for k, v in
+                      (("token", token), ("ficha", nombre), ("lote", lote["id"]), ("accion", accion), ("dev", dev)))
+    return _documento(
+        _menu(todas, nombre, "/lotes") + "".join(detalle) + _tareas(lote)
+        + f"<form method=post action=/lanzar>{ocultos}<p class=acciones><button class=primario>Confirmar</button> "
+        f"<a href='/lotes?ficha={quote(nombre)}'>Cancelar</a></p></form>", tema, f"/lotes?ficha={quote(nombre)}")
+
+
 # --- servidor ------------------------------------------------------------------------------------------
 class Servidor(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, direccion, carpeta_fichas: Path, archivo_clave: Path, pizarras: Path | None,
-                 hosts: list[str] = (), dormir=time.sleep):
+                 hosts: list[str] = (), dormir=time.sleep, casa: Path | None = None):
         super().__init__(direccion, _Peticion)
+        self.casa = Path(casa) if casa else Path.home()
         self.fichas, self.clave, self.pizarras = Path(carpeta_fichas), Path(archivo_clave), pizarras
         self.permitidos = {"127.0.0.1", "localhost", *(h.lower() for h in hosts)}
         self.sesiones: dict[str, tuple[float, str]] = {}  # cookie -> (vence, token del formulario)
@@ -386,11 +464,11 @@ class _Peticion(BaseHTTPRequestHandler):
         if url.path == "/tema":
             tema = consulta.get("t", ["auto"])[0]
             vuelta = consulta.get("v", [""])[0]
-            if not (vuelta == "/agentes" or vuelta.startswith("/?ficha=")) or not vuelta.isprintable():
+            if not (vuelta == "/agentes" or vuelta.startswith(("/?ficha=", "/lotes?ficha="))) or not vuelta.isprintable():
                 vuelta = "/"
             return self._enviar(303, cabeceras={"Location": quote(vuelta, safe="/?=%.-_"), "Set-Cookie":
                                 f"tema={tema if tema in TEMAS else 'auto'}; SameSite=Lax; Path=/; Max-Age=31536000"})
-        if url.path not in ("/", "/agentes"):
+        if url.path not in ("/", "/agentes", "/lotes", "/confirmar"):
             return self._enviar(404, b"No encontrado")
         sesion, tema = self._sesion(), self._tema()
         if not sesion:
@@ -398,7 +476,9 @@ class _Peticion(BaseHTTPRequestHandler):
         aviso = "Guardado. Vale desde el siguiente lote." if consulta.get("ok") else ""
         try:
             todas, actuales = fichas(self.server.fichas), ajustes.leer()
-            if url.path == "/agentes":
+            if url.path in ("/lotes", "/confirmar"):
+                cuerpo = self._lotes(url.path, {k: v[0] for k, v in consulta.items()}, todas, sesion[1], tema)
+            elif url.path == "/agentes":
                 cuerpo = pagina_nombres(todas, actuales, sesion[1], aviso, tema)
             else:
                 cuerpo = pagina(todas, actuales, consulta.get("ficha", [""])[0], sesion[1], aviso, tema)
@@ -425,9 +505,33 @@ class _Peticion(BaseHTTPRequestHandler):
         if self.path == "/salir":
             self.server.sesiones.pop(sesion[0], None)
             return self._enviar(303, cabeceras={"Location": "/"})
+        if self.path == "/lanzar":
+            return self._lanzar(formulario)
         if self.path not in ("/guardar", "/agentes"):
             return self._enviar(404, b"No encontrado")
         self._guardar(formulario, sesion[1])
+
+    def _lotes(self, ruta: str, consulta: dict, todas: dict, token: str, tema: str) -> bytes:
+        from . import lanzador  # aquí: lanzador usa este módulo
+        archivo = lanzador.carpeta(self.server.casa) / "catalogo.json"
+        catalogo = lanzador._leer_json(archivo, {})
+        if ruta == "/confirmar":
+            return pagina_confirmar(todas, catalogo, consulta, token, tema)
+        return pagina_lotes(todas, consulta.get("ficha", ""), catalogo, bool(lanzador.solicitudes(self.server.casa)),
+                            token, "", tema)
+
+    def _lanzar(self, formulario: dict):
+        from . import lanzador
+        nombre = formulario.get("ficha", "")
+        accion, lote = formulario.get("accion", ""), formulario.get("lote", "")
+        try:
+            if (accion not in NOMBRES_ACCION or nombre not in fichas(self.server.fichas)
+                    or not lanzador.RE_LOTE.fullmatch(lote)):
+                return self._enviar(400, b"Solicitud no valida")
+            lanzador.pedir(self.server.casa, accion, nombre, lote, formulario.get("dev", ""))
+        except (OSError, ValueError) as e:
+            return self._enviar(500, _documento(_aviso(f"No se pudo enviar: {e}"), self._tema()))
+        self._enviar(303, cabeceras={"Location": f"/lotes?ficha={quote(nombre)}"})
 
     def _entrar(self, clave: str):
         with self.server.cerrojo:  # de a un intento: frena a quien prueba contraseñas

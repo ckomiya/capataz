@@ -1,7 +1,8 @@
 #!/bin/sh
-# Instala o reinicia la web de configuración (127.0.0.1:8091). Repetirlo no daña nada; la contraseña se pide una vez.
+# Instala o reinicia la web de configuración (127.0.0.1:8091) y el servicio que cumple «Ejecutar» (capataz-lanzador).
+# Repetirlo no daña nada; la contraseña se pide una vez.
 #   sudo sh /home/capataz/capataz/scripts/pi/alta_config.sh
-# Para quitarla: sudo systemctl disable --now capataz-config
+# Para quitarlos: sudo systemctl disable --now capataz-config capataz-lanzador
 set -eu
 [ "$(id -u)" = 0 ] || { echo "correr con sudo"; exit 1; }
 PUERTO=8091
@@ -40,11 +41,16 @@ IPAddressAllow=localhost
 [Install]
 WantedBy=multi-user.target
 UNIDAD
+install -m 644 "$(cd "$(dirname "$0")" && pwd)/systemd/capataz-lanzador.service" /etc/systemd/system/
 systemctl daemon-reload
+systemctl enable --quiet capataz-lanzador.service
+systemctl restart capataz-lanzador.service
 systemctl enable --quiet capataz-config.service
 systemctl restart capataz-config.service
 sleep 2
 systemctl is-active --quiet capataz-config.service \
     || { echo "no arrancó: journalctl -u capataz-config -n 20"; exit 1; }
+systemctl is-active --quiet capataz-lanzador.service \
+    || { echo "no arrancó: journalctl -u capataz-lanzador -n 20"; exit 1; }
 echo "En marcha. Para verla desde fuera (mira antes: tailscale serve status):"
 echo "  sudo tailscale serve --bg --https=8444 http://127.0.0.1:$PUERTO"

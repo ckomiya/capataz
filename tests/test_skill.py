@@ -19,13 +19,13 @@ def test_solo_se_usa_cuando_la_persona_la_llama():
 
 @pytest.mark.parametrize("ficha", sorted(p.name for p in (RAIZ / "ejemplos" / "pi").glob("ficha*.toml")))
 def test_la_orden_de_la_skill_funciona_con_cada_ficha(ficha, tmp_path):
-    for opcion in ("lider pedido", "--funciones", "--proyecto", "--lote", "--ficha", "--reglas", "--salida"):
+    for opcion in ("analista pedido", "--funciones", "--proyecto", "--lote", "--ficha", "--reglas", "--salida"):
         assert opcion in TEXTO
     pedido, salida = tmp_path / "pedido.txt", tmp_path / "instrucciones.md"
     pedido.write_text("Añadir una orden que cuente los gastos.", encoding="utf-8")
     (tmp_path / "proyecto").mkdir()
     ruta = RAIZ / "ejemplos" / "pi" / ficha
-    assert main(["lider", "pedido", "--funciones", str(pedido), "--proyecto", str(tmp_path / "proyecto"),
+    assert main(["analista", "pedido", "--funciones", str(pedido), "--proyecto", str(tmp_path / "proyecto"),
                  "--lote", "L-009", "--ficha", str(ruta), "--reglas", str(ruta.parent / "reglas.toml"),
                  "--salida", str(salida)]) == 0
     texto = salida.read_text(encoding="utf-8-sig")

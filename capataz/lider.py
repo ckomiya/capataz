@@ -1,4 +1,4 @@
-"""El líder (paso 6g): arma el texto que Chris pega en Claude Code y anota la cuota de esa sesión.
+"""El analista técnico (paso 6g; antes «líder», de ahí el nombre del módulo): arma el texto que Chris pega en Claude Code y anota la cuota de esa sesión.
 
 Corre en la laptop (Windows o Linux). No llama a ningún modelo: la sesión de Claude la abre Chris a mano (D6).
 """
@@ -70,7 +70,8 @@ def _plantilla(ident: str) -> str:
     for s in SECCIONES:
         tarea += ["", f"## {s}", cuerpo[s]]
     lote = [f"# Lote {ident}", "Variante: serie-<número de tareas>", "Motivo: <por qué este orden>",
-            "Recomendación: <delegar o no, y por qué>", "", "## Convenciones del proyecto",
+            "Recomendación: <delegar o no, y por qué>",
+            "Depende de lote: <ninguno, o L-001, L-002>", "", "## Convenciones del proyecto",
             "<lo que el agente necesita saber para cualquier tarea>"]
     return ("`lote.md`:\n\n```\n" + "\n".join(lote) + "\n```\n\n"
             "Cada tarea, `T1.md`, `T2.md`…:\n\n```\n" + "\n".join(tarea) + "\n```")
@@ -92,7 +93,7 @@ def pedido(funciones: Path, proyecto: Path, ficha: Path, reglas: Path, ident: st
     if not encargo:
         raise ErrorLider(f"{funciones} está vacío: escribe ahí las funciones que quieres")
     p = _proyecto_de_ficha(ficha, reglas)
-    return f"""Eres el líder técnico de un lote. Tu trabajo es **planificar, no programar**: agentes gratuitos implementarán cada tarea y otro la revisará.
+    return f"""Eres el analista técnico de un lote. Tu trabajo es **planificar, no programar**: agentes gratuitos implementarán cada tarea y otro la revisará.
 
 ## Proyecto
 - Nombre: {p["nombre"]} (etapa {p["etapa"]}, criticidad {p["criticidad"]}, prioridad {p["prioridad"]})
@@ -107,6 +108,8 @@ def pedido(funciones: Path, proyecto: Path, ficha: Path, reglas: Path, ident: st
 3. Si algo es ambiguo y cambia el resultado, pregunta antes de escribir.
 4. Crea la rama `paquete-{ident}` y escribe la carpeta `lotes/{ident}/` con los archivos de abajo. No toques ningún otro archivo.
 5. Criterios de aceptación cortos y solo verificables con pruebas. Cada tarea debe poder hacerla un agente que solo lee su archivo, `lote.md` y el código. Las tareas corren una por una; usa «Depende de» cuando haga falta.
+   En «Archivos» pon todos los que la tarea puede tocar: un cambio fuera de la lista se rechaza. En «Depende de lote» pon
+   los lotes anteriores cuyo código necesita este, aunque no compartan archivos.
 6. Comprueba el formato y corrige hasta que no haya errores:
 
 ```

@@ -1,0 +1,17 @@
+[Unit]
+Description=capataz: cumple las solicitudes de «Ejecutar» de la web
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=capataz
+WorkingDirectory=/home/capataz/capataz
+Environment=HOME=/home/capataz
+NoNewPrivileges=yes
+PrivateTmp=yes
+ExecStart=/usr/bin/python3 -B -u -m capataz lanzador --pizarras /srv/pizarras
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

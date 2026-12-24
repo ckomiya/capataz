@@ -7,11 +7,11 @@ Programa de control sin IA para repartir un lote de tareas entre agentes OpenCod
 Tú pides funciones en lenguaje normal. Claude Code escribe el plan del lote (una sola sesión), agentes gratuitos de OpenCode implementan y revisan cada tarea en una Raspberry Pi, y tú fusionas por PR. El capataz es el programa que reparte, comprueba y anota; no usa IA.
 
 ```
-laptop:  funciones.txt -> lider pedido -> Claude Code -> lotes/L-001 -> PR (tú)
+laptop:  funciones.txt -> analista pedido -> Claude Code -> lotes/L-001 -> PR (tú)
 Pi:      lanzar.sh -> worker -> pruebas -> revisor -> rama lote-L-001 -> aviso por Telegram -> PR (tú)
 ```
 
-Uso diario: [El líder](#el-líder-de-tus-funciones-a-un-lote-paso-6g). Instalación: [en una Pi](#instalación-en-una-pi). Cambiar de agente: [alta y baja](#alta-y-baja-de-un-agente).
+Uso diario: [El analista](#el-analista-de-tus-funciones-a-un-lote-paso-6g). Instalación: [en una Pi](#instalación-en-una-pi). Cambiar de agente: [alta y baja](#alta-y-baja-de-un-agente).
 
 ## Antes de usarlo
 
@@ -65,7 +65,7 @@ Una vez por proyecto, en la Pi:
 2. El proyecto clonado por `capataz` en la carpeta que dice `clon`.
 3. Si sus pruebas usan otros paquetes, sumarlos al entorno del worker: `sudo sh alta_worker.sh fastapi uvicorn httpx`. El entorno es uno solo para todos los proyectos.
 
-Después, los comandos de siempre con su ficha: `lider pedido` y `lider cierre` con `--ficha ejemplos/pi/ficha-tokenscope.toml`, y para lanzar:
+Después, los comandos de siempre con su ficha: `analista pedido` y `analista cierre` con `--ficha ejemplos/pi/ficha-tokenscope.toml`, y para lanzar:
 
 ```
 sudo -iu capataz sh -c 'FICHA=ejemplos/pi/ficha-tokenscope.toml SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh ~/pizarra-tokenscope-L-001 L-001'
@@ -92,7 +92,7 @@ Para dejar el monitor (`capataz-monitor`, un repositorio aparte que hoy es priva
 | --- | --- |
 | `tarea_lanzada`, `compuerta_iniciada`, `revisor_lanzado` | La posta pasa al worker, a la compuerta o al revisor. El último de los tres manda, hasta que llega `revision` u otro final |
 | `agentes` y `proyecto` en `estado.json` | Rol, herramienta, versión, máquina y sistema. Se copian de la ficha: son datos declarados, no detectados. El líder sale de la sección opcional `[lider]` |
-| `cuota.json` | Lo que gastó el líder, copiado del paquete si se corrió `lider anotar` antes de fusionarlo |
+| `cuota.json` | Lo que gastó el líder, copiado del paquete si se corrió `analista anotar` antes de fusionarlo |
 | `tokens_worker` y `tokens_revisor` por tarea | Suma de los intentos, según OpenCode. `null` significa que OpenCode no los informó, no que fueron cero. Lo gastado en un intento cortado por un apagón no se cuenta |
 
 ## Alta y baja de un agente
@@ -330,23 +330,39 @@ journalctl -u capataz-lote -f
 
 Cancelar un lote: primero borrar `~capataz/trabajo-pendiente.json` y luego `sudo systemctl stop capataz-lote` (en el otro orden, systemd lo vuelve a arrancar).
 
-### El líder: de tus funciones a un lote (paso 6g)
+### El analista: de tus funciones a un lote (paso 6g)
 
 Se usa en la laptop, con `gastos-exp` en `main` actualizado y este repositorio clonado. Ejemplo en PowerShell, desde la carpeta de `capataz`:
 
 1. Escribe las funciones que quieres en un archivo de texto (`funciones.txt`), en lenguaje normal.
-2. `python -m capataz lider pedido --funciones ..\funciones.txt --proyecto ..\gastos-exp --lote L-001 --salida ..\pedido.md`
+2. `python -m capataz analista pedido --funciones ..\funciones.txt --proyecto ..\gastos-exp --lote L-001 --salida ..\pedido.md`
 3. Abre una sesión **nueva** de Claude Code en `gastos-exp` y pega el contenido de `pedido.md`. Claude escribe `lotes/L-001/`, lo valida y sube la rama `paquete-L-001`.
-4. Cierra la sesión y corre `python -m capataz lider anotar --proyecto ..\gastos-exp --lote L-001`: guarda los tokens en `lotes/L-001/cuota.json` y lo sube a la misma rama.
+4. Cierra la sesión y corre `python -m capataz analista anotar --proyecto ..\gastos-exp --lote L-001`: guarda los tokens en `lotes/L-001/cuota.json` y lo sube a la misma rama.
 5. Lee el paquete, abre el PR y fusiónalo. Esa fusión es tu aprobación del plan.
 6. En la Pi: `sudo -iu capataz sh -c 'SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh ~/pizarra-L-001 L-001'`.
 
-Si quedan tareas escaladas o bloqueadas, `python -m capataz lider cierre --proyecto ..\gastos-exp --lote L-001 --salida ..\cierre.md` arma el pedido de la sesión de cierre; después se anota con `--tipo cierre`.
+Si quedan tareas escaladas o bloqueadas, `python -m capataz analista cierre --proyecto ..\gastos-exp --lote L-001 --salida ..\cierre.md` arma el pedido de la sesión de cierre; después se anota con `--tipo cierre`.
 
 ## Licencia
 
 [MIT](LICENSE).
 
+## Ejecutar un lote desde la web
+
+En la web de configuración, sección **Lotes**: eliges el proyecto, el lote y la máquina, y confirmas. Hace lo mismo que
+`SUBIR=1 sh scripts/pi/lanzar.sh /srv/pizarras/<proyecto>-L-NNN L-NNN`. Se instala con `sudo sh scripts/pi/alta_config.sh`.
+La web solo deja la solicitud; la cumple el servicio `capataz-lanzador`. Si la ficha del proyecto no tiene worker en una máquina,
+se usa la de otra ficha del mismo repositorio (en `gastos-exp`, la laptop sale de `ficha-prueba-laptop.toml`).
+
+Reglas entre lotes (sin IA; las aplica el botón, no la orden a mano):
+
+- Con «Depende de lote: L-004» en `lote.md`, el lote espera a que L-004 esté fusionado en la rama principal.
+- Si comparte algún archivo de «Archivos» con un lote corriendo, en pausa, detenido o sin fusionar, espera.
+- Un lote que no vas a fusionar se marca con «No lo voy a fusionar» y deja de retener sus archivos.
+- No hay cola: cuando deja de esperar, lo ejecutas tú.
+
+La fusión se reconoce por el commit de «Merge pull request» de GitHub. Con «Squash and merge» seguiría como sin fusionar.
+
 ## Planificar un lote con `/capataz-planificar`
 
-La skill de `skills/capataz-planificar/SKILL.md` se copia a `.claude/skills/capataz-planificar/SKILL.md` de cada proyecto (la fuente es esta: si cambia, se vuelve a copiar). En Claude Code, dentro del proyecto: `/capataz-planificar` y lo que quieres. En OpenCode: `@capataz-planificar`. Pide el formato a `capataz lider pedido`, valida el lote y abre el PR; no programa, no elige agentes y no lanza nada. Solo se usa cuando la llamas.
+La skill de `skills/capataz-planificar/SKILL.md` se copia a `.claude/skills/capataz-planificar/SKILL.md` de cada proyecto (la fuente es esta: si cambia, se vuelve a copiar). En Claude Code, dentro del proyecto: `/capataz-planificar` y lo que quieres. En OpenCode: `@capataz-planificar`. Pide el formato a `capataz analista pedido`, valida el lote y abre el PR; no programa, no elige agentes y no lanza nada. Solo se usa cuando la llamas.
