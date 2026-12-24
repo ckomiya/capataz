@@ -121,7 +121,7 @@ def con_claude(tmp_path, repo, paquete, claude, gratis=None, **extra):
     lote, _ = montar(tmp_path, repo, paquete, {}, revisar=revisar_con("aprobado"), **extra)
     gratis = gratis or SinCupo(tmp_path / "trabajo")
     lote.agentes["worker"] = [Agente("gratis", gratis, modelo="opencode/uno-free"),
-                              Agente("claude", claude, modelo="claude/sonnet", a_pedido=True)]
+                              Agente("claude", claude, modelo="claude/sonnet", a_pedido=True, nota="usa tu plan Pro")]
     return lote
 
 
@@ -164,3 +164,39 @@ def test_si_claude_se_queda_sin_cupo_vuelve_a_los_gratuitos_y_no_cuenta_como_fal
     assert set(estados(lote).values()) == {"aprobada"}
     assert [(x["de"], x["a"]) for x in registro(lote, "agente_cambiado")] == [("claude", "gratis")]
     assert all(not t["fallos"] for t in lote.p.estado["tareas"])
+
+
+# --- modelo local a pedido --------------------------------------------------
+MONITOR = PRUEBA.with_name("ficha-monitor.toml")
+
+
+def test_el_modelo_local_es_a_pedido_y_lleva_sus_limites(tmp_path, monkeypatch):
+    from capataz.cli import _agentes
+    assert not validar_ficha(MONITOR).errores
+    monkeypatch.setenv("HOME", str(tmp_path))
+    clave = tmp_path / ".config" / "capataz" / "opencode_clave_worker"
+    clave.parent.mkdir(parents=True)
+    clave.write_text("a")
+    clave.chmod(0o600)
+    gratis, local = _agentes(MONITOR, ["pi-opencode-worker", "pi-local-worker"])
+    assert not gratis.a_pedido and gratis.limites is None
+    assert local.a_pedido and local.nota == "lento"
+    assert (local.limites.total_s, local.limites.inactividad_s) == (240 * 60, 45 * 60)
+
+
+def test_el_elegido_corre_con_sus_limites(tmp_path, repo, paquete):
+    vistos = []
+
+    class Mirando(Worker):
+        def correr_tarea(self, texto, modelo, limites=None, *a, **k):
+            vistos.append(limites)
+            return super().correr_tarea(texto, modelo, limites, *a, **k)
+
+    lote = con_claude(tmp_path, repo, paquete, Mirando(tmp_path / "trabajo", ACCIONES),
+                      Worker(tmp_path / "trabajo", ACCIONES))
+    lote.agentes["worker"][1].limites = Limites(total_s=7, inactividad_s=5)
+    lote.iniciar()
+    lote.p.estado["pedido"] = {"worker": "claude"}
+    lote.p.guardar()
+    assert lote.correr() == "terminado"
+    assert [x.total_s for x in vistos] == [7]
