@@ -3,10 +3,15 @@
 # Con un identificador (paso 6g) toma lotes/<id> de la rama principal en GitHub; sin él, el lote de ejemplo L-L2.
 # El proyecto (repositorio, rama, copia y llave) sale de la ficha. Para otro proyecto:  FICHA=ejemplos/pi/ficha-X.toml sh ...
 # Con SUBIR=1 sube la rama del lote y la pizarra. Mismos modelos y opciones que lote_l2.sh.
+# DEV=laptop lanza el lote para la laptop (antes, una vez: sudo sh scripts/pi/alta_dev.sh laptop). Sin DEV es la Pi.
+# Cada dev lleva un lote a la vez; el revisor y Telegram se turnan.
 set -eu
 PIZARRA="${1:?uso: sh lanzar.sh CARPETA_PIZARRA [L-001]}"
 ID="${2:-}"
-PENDIENTE="$HOME/trabajo-pendiente.json"
+DEV="${DEV:-pi}"   # la máquina que hace de dev: sus agentes worker son los de este lote
+case "$DEV" in *[!a-z0-9]*) echo "DEV no válido: $DEV"; exit 1 ;; esac
+if [ "$DEV" = pi ]; then PENDIENTE="$HOME/trabajo-pendiente.json"
+else PENDIENTE="$HOME/trabajo-pendiente-$DEV.json"; fi
 [ ! -e "$PENDIENTE" ] || { echo "ya hay un lote pendiente ($PENDIENTE): no se toca"; exit 1; }
 RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
 PREDETERMINADA="ejemplos/pi/ficha.toml"
@@ -28,6 +33,19 @@ RAMA="$(campo rama_principal)"
 REPO="$(campo clon)"
 LLAVE="$(campo clave_ssh_archivo)"
 
+# Antes de tocar nada: que otro dev no esté con esta pizarra o con este lote de este proyecto.
+python3 - "$HOME" "$PIZARRA" "${ID:+$HOME/paquetes/$(basename "$REPO")/$ID/lotes/$ID}" <<'PY'
+import glob, json, os, sys
+casa, pizarra, lote = sys.argv[1:]
+for ruta in glob.glob(os.path.join(glob.escape(casa), "trabajo-pendiente*.json")):
+    with open(ruta, encoding="utf-8") as f:
+        args = json.load(f)["args"]
+    if args[args.index("--pizarra") + 1] == os.path.abspath(pizarra):
+        sys.exit(f"esa carpeta de pizarra ya la usa otro lote pendiente ({ruta})")
+    if lote and args[0] == lote:
+        sys.exit(f"ese lote de este proyecto ya está pendiente ({ruta})")
+PY
+
 if [ -n "$ID" ]; then
     case "$ID" in L-*[!A-Za-z0-9._-]*) echo "identificador no válido: $ID"; exit 1 ;; L-?*) ;; *) echo "identificador no válido: $ID"; exit 1 ;; esac
     [ -d "$REPO" ] || { echo "falta la copia del proyecto en $REPO (ver README: otro proyecto)"; exit 1; }
@@ -48,7 +66,7 @@ else
     LOTE="ejemplos/orquesta/lotes/L-L2"
     DESDE="origin/base/L2"
 fi
-LOTE="$LOTE" RUTA_FICHA="$RAIZ/$FICHA" DESDE="$DESDE" SUBIR="${SUBIR:-}" PIZARRA="$PIZARRA" FICHA="$FICHA" REPO="$REPO" REMOTO="$REMOTO" LLAVE="$LLAVE" \
+DEV="$DEV" LOTE="$LOTE" RUTA_FICHA="$RAIZ/$FICHA" DESDE="$DESDE" SUBIR="${SUBIR:-}" PIZARRA="$PIZARRA" FICHA="$FICHA" REPO="$REPO" REMOTO="$REMOTO" LLAVE="$LLAVE" \
     python3 - "$PENDIENTE" <<'PY'
 import json, os, sys, tomllib
 e, destino = os.environ, sys.argv[1]
@@ -61,13 +79,18 @@ args = [e["LOTE"], "--repo", e["REPO"], "--trabajo", "/srv/trabajo-worker",
 # Worker y revisor, en el orden de la ficha: el primero manda y los demás son respaldo.
 with open(e["RUTA_FICHA"], "rb") as f:
     agentes = tomllib.load(f)["agente"]
+# Los workers son los del dev; los revisores, todos (se turnan entre lotes).
 for rol in ("worker", "revisor"):
-    nombres = [a["nombre"] for a in agentes if a.get("estado") == "activo" and a.get("herramienta") in ("opencode", "kilo")
+    activos = [a for a in agentes if a.get("estado") == "activo" and a.get("herramienta") in ("opencode", "kilo")
                and rol in a.get("roles", [])]
+    nombres = [a["nombre"] for a in activos if rol == "revisor" or a.get("maquina") == e["DEV"]]
     if not nombres:
-        sys.exit(f"la ficha no tiene un agente activo para {rol}")
+        otros = sorted({a.get("maquina", "") for a in activos} - {e["DEV"]})
+        sys.exit(f"la ficha no tiene un agente activo para {rol} en «{e['DEV']}»"
+                 + (f" (los hay en: {', '.join(otros)}; usa DEV=...)" if otros and rol == "worker" else ""))
     for nombre in nombres:
         args += [f"--agente-{rol}", nombre]
+args += ["--dev", e["DEV"], "--turnos", os.path.expanduser("~/.config/capataz/turnos")]
 if e.get("SUBIR") == "1":
     args += ["--remoto", e["REMOTO"], "--clave-ssh", e["LLAVE"]]
 with open(destino + ".tmp", "w", encoding="utf-8") as f:
@@ -77,4 +100,9 @@ PY
 # El equipo de la ficha, junto a la pizarra, para el monitor. Si no se puede, el lote corre igual.
 JUNTO="$(cd "$(dirname "$PIZARRA")" 2>/dev/null && pwd)" || JUNTO=""
 [ -z "$JUNTO" ] || (cd "$RAIZ" && python3 -m capataz equipo --ficha "$FICHA" --destino "$JUNTO") || true
-echo "Lote pendiente ($(basename "$REPO")). Para mirarlo: journalctl -u capataz-lote -f"
+SERVICIO=capataz-lote
+[ "$DEV" = pi ] || SERVICIO="capataz-lote-dev@$DEV"
+if [ "$DEV" != pi ] && command -v systemctl >/dev/null && ! systemctl is-active --quiet "$SERVICIO.path"; then
+    echo "AVISO: falta activar este dev: sudo sh $RAIZ/scripts/pi/alta_dev.sh $DEV"
+fi
+echo "Lote pendiente ($(basename "$REPO"), dev $DEV). Para mirarlo: journalctl -u $SERVICIO -f"

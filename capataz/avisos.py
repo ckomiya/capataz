@@ -17,6 +17,8 @@ import re
 import time
 import urllib.error
 import urllib.request
+from contextlib import nullcontext
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -155,7 +157,7 @@ def _leer_respuesta_archivo(carpeta: Path, pregunta: int, opciones: list[str]) -
 
 # --- la pregunta -----------------------------------------------------------------------------------------
 def decidir(p, canal, tarea: str, quien: str, texto: str, opciones: list[str], espera_max_s: float = ESPERA_MAX_S,
-            sondeo_s: float = 20.0, reloj=time.monotonic, dormir=time.sleep) -> tuple[str, str]:
+            sondeo_s: float = 20.0, reloj=time.monotonic, dormir=time.sleep, turnos=None) -> tuple[str, str]:
     """Pregunta qué hacer y espera la respuesta. Devuelve (respuesta, fuente).
 
     fuente: telegram | archivo | sin_respuesta (pasó la espera máxima) | sin_canal. Sin respuesta la decisión es «esperar».
@@ -173,12 +175,14 @@ def decidir(p, canal, tarea: str, quien: str, texto: str, opciones: list[str], e
     if canal is None:
         p.anotar("pregunta_sin_canal", pregunta=q["n"])
         return "esperar", "sin_canal"
+    mia = turnos.registrar(p.carpeta) if turnos else ""  # con varios lotes, el toque dice de cuál es
     if not reenviada:
-        _vaciar(p, canal)  # un toque viejo (de otro lote) no debe contestar una pregunta nueva
+        with _turno(turnos):
+            _vaciar(p, canal, turnos, mia)  # un toque viejo (de otro lote) no debe contestar una pregunta nueva
 
     avisado = False
     try:
-        botones = [(f"{q['n']}:{o}", ETIQUETAS[o]) for o in opciones]
+        botones = [(f"{q['n']}:{o}" + (f":{mia}" if mia else ""), ETIQUETAS[o]) for o in opciones]
         q["mensaje"] = canal.enviar(f"Pregunta {q['n']}: {texto}", botones)
         p.guardar()
         p.anotar("pregunta_enviada", pregunta=q["n"], reenviada=reenviada)
@@ -199,29 +203,63 @@ def decidir(p, canal, tarea: str, quien: str, texto: str, opciones: list[str], e
         if q["mensaje"] is None:  # Telegram no disponible: solo queda el plan B (capataz responder)
             dormir(min(sondeo_s, restante))
             continue
-        try:
-            novedades = canal.actualizaciones(offset, min(sondeo_s, restante))
-        except (ErrorAvisos, OSError) as e:
-            if not avisado:
-                p.anotar("aviso_fallido", pregunta=q["n"], motivo=str(e)[:200])
-                avisado = True
+        with _turno(turnos):  # getUpdates de a un lote: dos a la vez se pisan
+            r = _leer_respuesta_archivo(p.carpeta, q["n"], q["opciones"])  # pudo llegar mientras esperaba el turno
+            if r:
+                return _aceptar(p, q, r, "archivo"), "archivo"
+            try:
+                novedades = canal.actualizaciones(offset, min(sondeo_s, restante))
+            except (ErrorAvisos, OSError) as e:
+                if not avisado:
+                    p.anotar("aviso_fallido", pregunta=q["n"], motivo=str(e)[:200])
+                    avisado = True
+                novedades = None
+            for u in novedades or []:
+                offset = u["update_id"] + 1
+                if _repartir(canal, u, turnos, mia):
+                    continue
+                toque = u.get("callback_query")
+                if toque and canal.es_mi_chat(u):
+                    n, clave, etiqueta = _partes(toque)
+                    if n == str(q["n"]) and clave in q["opciones"] and etiqueta == mia:
+                        _aceptar(p, q, clave, "telegram")  # 1) guardar la respuesta
+                        p.estado["telegram_offset"] = offset  # 2) avanzar el offset
+                        p.guardar()
+                        _olvidar(canal, offset)  # que Telegram también deje de reenviar lo ya atendido
+                        canal.confirmar_toque(str(toque.get("id", "")), f"Recibido: {ETIQUETAS[clave]}")
+                        return clave, "telegram"  # 3) actuar
+            if novedades:
+                p.estado["telegram_offset"] = offset
+                p.guardar()
+        if novedades is None:
             dormir(min(sondeo_s, restante))
-            continue
-        for u in novedades:
-            offset = u["update_id"] + 1
-            toque = u.get("callback_query")
-            if toque and canal.es_mi_chat(u):
-                n, _, clave = str(toque.get("data", "")).partition(":")
-                if n == str(q["n"]) and clave in q["opciones"]:
-                    _aceptar(p, q, clave, "telegram")  # 1) guardar la respuesta
-                    p.estado["telegram_offset"] = offset  # 2) avanzar el offset
-                    p.guardar()
-                    _olvidar(canal, offset)  # que Telegram también deje de reenviar lo ya atendido
-                    canal.confirmar_toque(str(toque.get("id", "")), f"Recibido: {ETIQUETAS[clave]}")
-                    return clave, "telegram"  # 3) actuar
-        if novedades:
-            p.estado["telegram_offset"] = offset
-            p.guardar()
+
+
+def _turno(turnos):
+    return turnos.cerrojo("telegram") if turnos else nullcontext()
+
+
+def _partes(toque: dict) -> tuple[str, str, str]:
+    """(número de pregunta, opción, etiqueta de la pizarra o «»)."""
+    n, _, resto = str(toque.get("data", "")).partition(":")
+    clave, _, etiqueta = resto.partition(":")
+    return n, clave, etiqueta
+
+
+def _repartir(canal, update: dict, turnos, mia: str) -> bool:
+    """Un toque para otro lote se deja en sus respuestas.jsonl, donde él lo lee. True si era de otro."""
+    toque = update.get("callback_query")
+    if not (turnos and toque and canal.es_mi_chat(update)):
+        return False
+    n, clave, etiqueta = _partes(toque)
+    if not etiqueta or etiqueta == mia:
+        return False
+    destino = turnos.pizarra_de(etiqueta)
+    if destino and n.isdigit() and clave in ETIQUETAS:
+        ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        guardar_respuesta_archivo(destino, int(n), clave, ahora)
+        canal.confirmar_toque(str(toque.get("id", "")), f"Recibido: {ETIQUETAS[clave]}")
+    return True
 
 
 def _olvidar(canal, offset: int) -> None:
@@ -232,10 +270,12 @@ def _olvidar(canal, offset: int) -> None:
         pass
 
 
-def _vaciar(p, canal) -> None:
+def _vaciar(p, canal, turnos=None, mia: str = "") -> None:
     """Antes de una pregunta nueva: descarta lo que Telegram guardara de antes (hasta 24 h) y lo da por atendido."""
     try:
         viejas = canal.actualizaciones(p.estado.get("telegram_offset", 0), 0)
+        for u in viejas:
+            _repartir(canal, u, turnos, mia)  # lo de otro lote no se pierde
         if viejas:
             p.estado["telegram_offset"] = max(u["update_id"] for u in viejas) + 1
             p.guardar()

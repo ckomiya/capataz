@@ -1,0 +1,9 @@
+[Unit]
+Description=capataz: arranca el lote del dev %i cuando hay trabajo pendiente
+
+[Path]
+PathExists=/home/capataz/trabajo-pendiente-%i.json
+Unit=capataz-lote-dev@%i.service
+
+[Install]
+WantedBy=multi-user.target

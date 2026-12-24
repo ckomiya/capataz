@@ -106,7 +106,7 @@ La baja no toca `capataz`, las pizarras, las llaves de GitHub ni Telegram, y no 
 
 **Modelo nuevo.** Añadir su `[[modelo]]` en `ejemplos/pi/ficha.toml` (aprobado, rol, grupo de cupo) y su nombre en `scripts/pi/lanzar.sh`; después `capataz comprobar`.
 
-**Varios agentes.** La ficha admite respaldos en otra máquina u otra herramienta (ver [puente](#respaldo-en-otra-máquina-puente)). Trabajar en paralelo todavía no se puede: el director usa un worker y un revisor a la vez.
+**Varios agentes.** La ficha admite respaldos en otra máquina u otra herramienta (ver [puente](#respaldo-en-otra-máquina-puente)). Dentro de un lote trabaja un worker y un revisor a la vez; para avanzar en paralelo se usa [un lote por máquina](#un-lote-por-máquina-varios-devs).
 
 ## Uso
 
@@ -210,6 +210,25 @@ Para prestar la laptop, y mientras dure el lote:
     python -m capataz puente --pi puente@DIRECCION_PI --opencode C:\exp\oc-1196\node_modules\.bin\opencode.cmd
 
 Límites: los datos de OpenCode del puente y su clave quedan en `~/.capataz-puente`. Las condiciones de OpenCode prohíben usar varias **cuentas** para saltarse sus límites; no dicen nada sobre usar el cupo sin cuenta de dos máquinas, así que ese uso queda a tu criterio. Mientras el puente está cerrado, otro programa de la Pi podría escuchar en esos puertos: el código del modelo corre allí como `worker`.
+
+### Un lote por máquina (varios devs)
+
+Cada máquina es un «dev» y lleva su propio lote, del mismo proyecto o de otro. El capataz corre solo en la Pi: reparte, corre las pruebas, manda a revisar y avisa. La Pi además es un dev.
+
+Una sola vez por cada dev que no sea la Pi (aquí `laptop`):
+
+    sudo sh ~capataz/capataz/scripts/pi/alta_dev.sh laptop
+
+Y para lanzar su lote, con el puente abierto en la laptop y una ficha que tenga workers con `maquina = "laptop"`:
+
+    sudo -iu capataz sh -c 'DEV=laptop FICHA=ejemplos/pi/ficha-prueba-laptop.toml sh ~/capataz/scripts/pi/lanzar.sh /srv/pizarras/laptop-L-001 L-001'
+
+- Sin `DEV` es la Pi, como siempre. Con `DEV`, del worker solo se usan los agentes de esa máquina; los revisores son comunes a todos.
+- Un revisor a la vez: el segundo lote espera su turno.
+- Los avisos y preguntas de Telegram empiezan con `[dev · proyecto]`, y cada botón contesta a su propio lote.
+- Si la laptop se apaga, su lote la espera (avisa una vez y reintenta cada 5 minutos) sin frenar al de la Pi.
+- Las pizarras no se comparten. La de la Pi se sube a la rama `capataz/pizarra`; las demás a `capataz/pizarra-<dev>`.
+- Cancelar el lote de un dev: borrar `~capataz/trabajo-pendiente-laptop.json` y luego `sudo systemctl stop capataz-lote-dev@laptop`.
 
 ### Tercer respaldo: Kilo en la Pi
 

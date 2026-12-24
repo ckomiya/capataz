@@ -132,6 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--probar", action="store_true")
     p.add_argument("--sin-avisos", action="store_true")
     p.add_argument("--reanudar", action="store_true")
+    p.add_argument("--dev")            # lote: máquina que hace de dev
+    p.add_argument("--turnos", type=Path)  # lote: carpeta compartida para turnarse revisor y Telegram
+    p.add_argument("--paciente", action="store_true")  # servicio: si un servidor no responde, no abandonar
     p.add_argument("--espera-s", type=float, default=120.0)
     p.add_argument("--pregunta", type=int)
     p.add_argument("--respuesta")
@@ -158,7 +161,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.orden == "servicio":
         if not a.trabajo_pendiente:
             p.error("servicio necesita --trabajo-pendiente")
-        return _servicio.correr(a.trabajo_pendiente, lambda args: main(["lote", *args]), _avisar_de_trabajo)
+        return _servicio.correr(a.trabajo_pendiente, lambda args: main(["lote", *args]), _avisar_de_trabajo,
+                                paciente=a.paciente)
     if a.orden == "lider":
         return _lider_cmd(a, p)
     if a.orden == "puente":
@@ -302,6 +306,7 @@ def _revisar_cmd(a) -> int:
 
 def _lote_cmd(a, p) -> int:
     from .paquete import leer_lote, validar_lote
+    from .turnos import Turnos
     if not a.pizarra:
         p.error(f"{a.orden} necesita --pizarra")
     carpeta = Path(a.objetivo)
@@ -342,6 +347,7 @@ def _lote_cmd(a, p) -> int:
             remoto=a.remoto, clave_ssh=a.clave_ssh, rama_principal=_rama_principal(a.ficha),
             tiempo_pruebas=a.tiempo, usuario_pruebas=a.usuario_pruebas or reglas.get("worker", {}).get("usuario_pruebas"),
             avisos=canal, grupos=_grupos(a.ficha), reanudar=a.reanudar,
+            dev=a.dev, turnos=Turnos(a.turnos) if a.turnos else None,
             proyecto=proyecto, agentes=agentes)
         lote = _lote.Lote(cfg, id_lote, texto, tareas, _lote.Pizarra(a.pizarra))
         _copiar_cuota(carpeta, a.pizarra)
