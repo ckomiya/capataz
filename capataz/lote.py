@@ -319,7 +319,7 @@ class Lote:
         return None
 
     def _decidir_pausa(self) -> str:
-        """'reintentar' (seguir con otro modelo) o 'salir' (el lote queda pausado, salida 3)."""
+        """'reintentar' (ahora, o con otro modelo) o 'salir' (el lote queda pausado, salida 3)."""
         c, p = self.cfg, self.p
         pausa = p.estado["pausa"]
         if pausa.get("evento") != "pausa_por_cupo":
@@ -328,7 +328,7 @@ class Lote:
         if c.avisos is None:
             return "salir"
         quien, siguiente = pausa["quien"], self._siguiente_modelo(pausa["quien"])
-        opciones = ["esperar"] + (["otro_modelo"] if siguiente else []) + ["parar"]
+        opciones = ["esperar", "reintentar"] + (["otro_modelo"] if siguiente else []) + ["parar"]
         espera, despues = c.espera_respuesta_s, "Si no respondes en 12 horas, queda en espera."
         renueva = pausa.get("renueva")
         if renueva:
@@ -337,10 +337,14 @@ class Lote:
             despues = f"El cupo se renueva hacia las {hora}: si no respondes, vuelvo a probar entonces."
         modelo = f" (modelo {pausa['modelo']})" if pausa.get("modelo") else ""
         texto = (f"{self._de_quien()}el lote {self.id} se pausó porque se agotó el cupo del {quien}{modelo} en la tarea {pausa['tarea']}. "
+                 + ("El último respaldo también falló. " if pausa.get("respaldo_fallo") else "") +
                  f"¿Qué hago? {despues}"
                  "\nPlan de pago o Claude con costo: son decisiones tuyas fuera de Telegram.")
         respuesta, fuente = _avisos.decidir(p, c.avisos, pausa["tarea"], quien, texto, opciones, espera,
                                            c.sondeo_s, c.reloj, c.dormir, c.turnos)
+        if respuesta == "reintentar":
+            p.anotar("reintento_pedido", tarea=pausa["tarea"])
+            return "reintentar"  # la corrida nueva vuelve a empezar por el principal
         if respuesta == "otro_modelo" and siguiente:
             clave, indice, modelo = siguiente
             p.estado[clave] = indice
@@ -368,8 +372,11 @@ class Lote:
         if modelo not in self._sin_cupo[quien]:
             self._sin_cupo[quien].append(modelo)
 
-    def _pausar(self, tarea: TareaLote, t: dict, quien: str, motivo: str, evento: str = "pausa_por_cupo") -> str:
+    def _pausar(self, tarea: TareaLote, t: dict, quien: str, motivo: str, evento: str = "pausa_por_cupo",
+                respaldo_fallo: bool = False) -> str:
         self.p.estado["pausa"] = {"tarea": tarea.id, "quien": quien, "motivo": motivo[:300], "evento": evento}
+        if respaldo_fallo:
+            self.p.estado["pausa"]["respaldo_fallo"] = True
         if evento == "pausa_por_cupo" and self._sin_cupo[quien]:
             self.p.estado["pausa"]["modelo"] = ", ".join(self._sin_cupo[quien])
         if evento == "pausa_por_cupo" and self._renuevan:
@@ -463,6 +470,10 @@ class Lote:
                         t["estado"] = PENDIENTE
                         if self._cambiar("worker", tarea, r.motivo):
                             continue
+                        if self._hubo_cupo("worker"):
+                            # el último respaldo falló y otro solo está sin cupo: se espera, no es un intento fallido
+                            t["estado"] = EN_CURSO
+                            return self._pausar(tarea, t, "worker", r.motivo, respaldo_fallo=True)
                     if r.estado == "sin_actividad" and not ag.modelo and \
                             self._pasar_al_respaldo(tarea, t, modelo, r.motivo):
                         continue  # el mismo intento vuelve a empezar desde cero con el modelo de respaldo

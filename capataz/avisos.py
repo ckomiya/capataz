@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-ETIQUETAS = {"esperar": "Esperar", "otro_modelo": "Usar otro modelo aprobado", "parar": "Parar el lote"}
+ETIQUETAS = {"esperar": "Esperar", "reintentar": "Reintentar ahora", "otro_modelo": "Usar otro modelo aprobado", "parar": "Parar el lote"}
 ESPERA_MAX_S = 12 * 3600
 
 

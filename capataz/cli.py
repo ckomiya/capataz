@@ -35,7 +35,7 @@ AYUDA = """Uso:
   python3 -m capataz equipo --ficha F --destino DIR
   python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
   python3 -m capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]
-  python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|otro_modelo|parar
+  python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|reintentar|otro_modelo|parar
   python3 -m capataz servicio --trabajo-pendiente ARCHIVO
   python3 -m capataz lider pedido --funciones ARCHIVO --proyecto DIR --lote L-001 [--salida F] [--ficha F] [--reglas R]
   python3 -m capataz lider anotar --proyecto DIR --lote L-001 [--tipo pedido|cierre] [--sesion ID]... [--sin-subir]
@@ -59,7 +59,7 @@ anota en el registro y no cambia el resultado del lote. Sin --remoto no sube nad
 informe: escribe plan.md e informe.md en la pizarra.
 Telegram (paso 6e): si [avisos] de la ficha es telegram y trae chat_id (o chat_id_archivo), `lote` avisa cuando termina (con el
 enlace para abrir el PR), cuando una tarea queda escalada y cuando falla una subida. Si el cupo se agota pregunta con botones
-(esperar, otro modelo aprobado de otro grupo, parar el lote) y espera la respuesta hasta 12 horas; sin respuesta o con «esperar»
+(esperar, reintentar ahora, otro modelo aprobado de otro grupo, parar el lote) y espera la respuesta hasta 12 horas; sin respuesta o con «esperar»
 queda pausado (salida 3). «Parar» marca el lote: seguir exige --reanudar. Solo se atiende el chat de la ficha. --sin-avisos lo
 apaga. Un fallo de Telegram se anota y no cambia el resultado.
 avisar --probar: manda un mensaje de prueba con los tres botones y muestra qué tocaste (sin lote ni cupo).
