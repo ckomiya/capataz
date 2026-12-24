@@ -37,6 +37,7 @@ AYUDA = """Uso:
   python3 -m capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]
   python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|reintentar|otro_modelo|parar
   python3 -m capataz servicio --trabajo-pendiente ARCHIVO
+  python3 -m capataz escucha --ficha FICHA [--turnos CARPETA]
   python3 -m capataz lider pedido --funciones ARCHIVO --proyecto DIR --lote L-001 [--salida F] [--ficha F] [--reglas R]
   python3 -m capataz lider anotar --proyecto DIR --lote L-001 [--tipo pedido|cierre] [--sesion ID]... [--sin-subir]
   python3 -m capataz lider cierre --proyecto DIR --lote L-001 [--pizarra DIR] [--salida F]
@@ -99,7 +100,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
     p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar",
-                                        "avisar", "responder", "servicio", "lider", "puente", "equipo"])
+                                        "avisar", "responder", "servicio", "escucha", "lider", "puente", "equipo"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -162,7 +163,10 @@ def main(argv: list[str] | None = None) -> int:
         if not a.trabajo_pendiente:
             p.error("servicio necesita --trabajo-pendiente")
         return _servicio.correr(a.trabajo_pendiente, lambda args: main(["lote", *args]), _avisar_de_trabajo,
-                                paciente=a.paciente)
+                                paciente=a.paciente,
+                                pausar=lambda s: _servicio.dormir_despertable(a.trabajo_pendiente, s))
+    if a.orden == "escucha":
+        return _escucha_cmd(a, p)
     if a.orden == "lider":
         return _lider_cmd(a, p)
     if a.orden == "puente":
@@ -514,6 +518,19 @@ def _avisar_de_trabajo(args: list[str], texto: str) -> None:
             canal.enviar(texto)
     except (_avisos.ErrorAvisos, OSError, ValueError, IndexError) as e:
         print(f"ERROR  no se pudo avisar: {e}")
+
+
+def _escucha_cmd(a, p) -> int:
+    from .escucha import escuchar
+    from .turnos import Turnos
+    if not a.ficha:
+        p.error("escucha necesita --ficha")
+    canal, aviso = _canal(a.ficha)
+    if canal is None:
+        print("ERROR  " + (aviso or "la ficha no usa Telegram"))
+        return 5
+    escuchar(canal, Turnos(a.turnos or "~/.config/capataz/turnos"), Path.home())
+    return 0
 
 
 def _rama_principal(ficha: Path) -> str:

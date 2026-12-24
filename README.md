@@ -284,6 +284,16 @@ Con `[avisos] canal = "telegram"`, `token_archivo` y el chat de Chris (`chat_id 
 Probar sin gastar cupo: `capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]` manda un mensaje con los tres botones y muestra qué tocaste. Si Telegram no está disponible mientras un lote espera, `capataz responder --pizarra P --pregunta N --respuesta esperar|reintentar|otro_modelo|parar` deja la respuesta en `respuestas.jsonl` y el lote la lee.
 
 
+### Reanudar un lote desde Telegram
+
+Escribe `/reanudar` en el chat del bot: lista los lotes a medias (parados por ti, abandonados por el capataz o en pausa esperando el cupo) con un botón por cada uno. Al tocarlo, el lote sigue donde quedó; uno en pausa reintenta ya. Instalar una vez, y reiniciar tras cada `git pull`:
+
+```
+sudo sh /home/capataz/capataz/scripts/pi/alta_escucha.sh
+```
+
+El servicio `capataz-escucha` solo atiende el chat de la ficha y no lanza lotes nuevos. De cada dev guarda un lote parado y uno abandonado, los más recientes.
+
 ### Arranque automático en la Pi (paso 6f)
 
 El lote lo lanza Chris; si la Pi se reinicia o se corta la luz, se retoma solo. Los dos `opencode serve` solo están encendidos mientras hay un lote (incluidas las 6 horas de espera de uno pausado).
