@@ -607,10 +607,13 @@ class Lote:
             try:
                 modelos = [ag.modelo] if ag.modelo else c.modelos_revisor[self.p.estado.get("modelo_revisor", 0):]
                 for modelo in modelos:
+                    # Con otro revisor a mano, a uno mudo no se le insiste: cada intento son minutos con el turno tomado.
+                    hay_otro = modelo != modelos[-1] or len(self._fuera["revisor"]) + 1 < len(self.agentes["revisor"])
                     with self._turno_revisor(tarea, ag):  # la compuerta y el revisor, de a un lote
                         self.p.anotar("compuerta_iniciada", tarea=tarea.id)
                         rev = c.revisar(ag.cliente, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
-                                        c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas,
+                                        c.limites_revisor, c.frases_cupo, intentos=1 if hay_otro else 3,
+                                        usuario_pruebas=c.usuario_pruebas,
                                         al_revisar=lambda modelo=modelo, ag=ag: self.p.anotar(
                                             "revisor_lanzado", tarea=tarea.id, modelo=modelo, agente=ag.nombre))
                     rev.tokens = tokens = sumar_tokens(tokens, rev.tokens)
@@ -626,7 +629,7 @@ class Lote:
                 if rev.estado_tarea == "error" or (ag.modelo and rev.estado_tarea == "sin_actividad"):
                     if self._cambiar("revisor", tarea, rev.motivo):
                         continue
-                    if rev.estado_tarea == "error" and self._hubo_cupo("revisor"):
+                    if rev.estado_tarea in ("error", "sin_actividad") and self._hubo_cupo("revisor"):
                         # el último suplente falló y otro está sin cupo: se espera, no es un rechazo
                         return _revisor.Revision("pausa_cupo", f"sin cupo, y el respaldo falla: {rev.motivo}",
                                                  segundos=rev.segundos, tokens=tokens)

@@ -112,6 +112,40 @@ def test_si_todos_fallan_sin_problema_de_cupo_la_tarea_escala_como_antes(tmp_pat
     assert estados(lote)["T1"] == "escalada"
 
 
+def _revisor_mudo(intentos_vistos):
+    def f(cliente, modelo, repo, base, cabeza, tarea, *a, intentos=3, **k):
+        intentos_vistos.append((cliente.nombre, intentos))
+        if cliente.nombre == "mudo":
+            return Revision("escalar", "300 s sin novedades", estado_tarea="sin_actividad")
+        if cliente.nombre == "sin_cupo":
+            return Revision("pausa_cupo", "cupo", estado_tarea="limite_cupo")
+        return Revision("aprobado", "", estado_tarea="terminada")
+    return f
+
+
+def _revisor_llamado(nombre):
+    r = Revisor()
+    r.nombre = nombre
+    return r
+
+
+def test_a_un_revisor_mudo_no_se_le_insiste_si_queda_otro(tmp_path, repo, paquete):
+    vistos = []
+    lote, _ = montar(tmp_path, repo, paquete, ACCIONES, revisar=_revisor_mudo(vistos))
+    lote.agentes["revisor"] = [Agente("a", _revisor_llamado("mudo"), modelo="opencode/r1"),
+                               Agente("b", _revisor_llamado("bueno"), modelo="opencode/r2")]
+    assert lote.correr() == "terminado"
+    assert vistos[:2] == [("mudo", 1), ("bueno", 3)]  # el último sí tiene sus 3 intentos
+
+
+def test_revisor_mudo_con_el_otro_sin_cupo_pausa_y_no_cuenta_contra_el_worker(tmp_path, repo, paquete):
+    lote, _ = montar(tmp_path, repo, paquete, ACCIONES, revisar=_revisor_mudo([]))
+    lote.agentes["revisor"] = [Agente("a", _revisor_llamado("sin_cupo"), modelo="opencode/r1"),
+                               Agente("b", _revisor_llamado("mudo"), modelo="opencode/r2")]
+    assert lote.correr() == "pausado"
+    assert lote.p.estado["pausa"]["quien"] == "revisor" and not lote.p.estado["tareas"][0]["fallos"]
+
+
 class CanalDeToques:
     """Telegram sin red: contesta cada pregunta con la siguiente respuesta puesta."""
 
