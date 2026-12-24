@@ -28,6 +28,14 @@ TEMAS = {"auto": "Auto", "claro": "Claro", "oscuro": "Oscuro"}
 
 
 # --- contraseña ----------------------------------------------------------------------------------------
+# Nombre visible de cada máquina; las fichas y los ajustes conservan el corto.
+NOMBRES_MAQUINA = {"pi": "Raspberry PI 5", "laptop": "Laptop valtian"}
+
+
+def nombre_maquina(maquina: object) -> str:
+    return NOMBRES_MAQUINA.get(str(maquina), str(maquina))
+
+
 def _resumen(clave: str, sal: bytes) -> bytes:
     return hashlib.scrypt(clave.encode("utf-8"), salt=sal, n=2**14, r=8, p=1)
 
@@ -73,7 +81,7 @@ def comprobar(carpeta: Path, nuevos: dict) -> str:
         faltan = _workers_y_revisor(datos) - _workers_y_revisor(ajustes.aplicar(datos, nombre, nuevos))
         if faltan:
             rol, maquina = sorted(faltan)[0]
-            return f"{nombre}: quedaría sin principal el {rol}" + (f" de «{maquina}»" if maquina else "")
+            return f"{nombre}: quedaría sin principal el {rol}" + (f" de «{nombre_maquina(maquina)}»" if maquina else "")
         res = validar_ficha(Path(carpeta) / nombre, nuevos)
         sin_ajustes = validar_ficha(Path(carpeta) / nombre, {"alias": {}, "fichas": {}})
         nuevos_errores = [e for e in res.errores if e not in sin_ajustes.errores]
@@ -171,7 +179,7 @@ ESTILO = (f":root{{{_CLARO}}}@media(prefers-color-scheme:dark){{:root{{{_OSCURO}
           f":root[data-tema=claro]{{{_CLARO}}}:root[data-tema=oscuro]{{{_OSCURO}}}" + """
 *{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0 auto;max-width:46rem;padding:1rem;color:var(--texto);background:var(--fondo);line-height:1.4}
 a{color:var(--azul);text-decoration:none}header{display:flex;flex-wrap:wrap;gap:.6rem;justify-content:space-between;align-items:center}
-h1{font-size:1.25rem;margin:0}h2{font-size:.8rem;margin:1.5rem 0 .5rem;text-transform:uppercase;letter-spacing:.06em;color:var(--suave)}
+h1{font-size:1.25rem;margin:0}h2{font-size:.8rem;margin:1.5rem 0 .5rem;color:var(--suave)}
 .secciones{display:flex;gap:1.4rem;margin:1.2rem 0 0;border-bottom:1px solid var(--borde)}
 .secciones a{padding:.4rem .1rem .6rem;color:var(--suave);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
 .secciones a[aria-current]{color:var(--texto);border-bottom-color:var(--azul)}
@@ -248,7 +256,7 @@ def pagina_nombres(todas: dict[str, dict], actuales: dict, token: str, aviso: st
         a = agentes[0]
         if a.get("maquina") != maquina:
             maquina = a.get("maquina")
-            partes.append(f"<h2>{escape(str(maquina))}</h2>")
+            partes.append(f"<h2>{escape(nombre_maquina(maquina))}</h2>")
         roles = ", ".join(NOMBRES_ROL.get(r, r) for r in a.get("roles", []))
         usan = ", ".join(sorted({str(x["proyecto"]) for x in agentes}))
         valor = actuales["alias"].get(clave) or a.get("alias") or ""
@@ -274,7 +282,7 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
               f"<input type=hidden name=ficha value='{escape(nombre)}'><button hidden>Guardar</button>"]
     for fila in _filas(ajustes.aplicar(todas[nombre], nombre, actuales)["agente"]):
         rol = fila[0]["roles"][0]
-        partes.append(f"<h2>{NOMBRES_ROL[rol]} · {escape(str(fila[0].get('maquina')))}</h2>")
+        partes.append(f"<h2>{NOMBRES_ROL[rol]} · {escape(nombre_maquina(fila[0].get('maquina')))}</h2>")
         puesto = 0
         for i, a in enumerate(fila):
             uso, ident = _uso(a), escape(a["nombre"])
