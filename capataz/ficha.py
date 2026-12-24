@@ -34,11 +34,13 @@ ESQ_MAQUINA = {
 }
 # Kilo trae el mismo servidor HTTP que OpenCode: se maneja igual.
 HERRAMIENTAS = ("opencode", "kilo")
+# Claude Code solo «a pedido»: worker en la laptop, vía puente, cuando Chris lo elige. Nunca principal ni respaldo.
+A_PEDIDO = "claude"
 
 ESQ_AGENTE = {
     "nombre": S,
     "maquina": S,
-    "herramienta": ("str", True, HERRAMIENTAS, None),
+    "herramienta": ("str", True, (*HERRAMIENTAS, A_PEDIDO), None),
     "roles": ("lista", True, None, None),
     "estado": ("str", True, ("activo", "retirado"), None),
     "prueba_minima": ("str", False, None, None),
@@ -49,6 +51,7 @@ ESQ_AGENTE = {
     "alias": ("str", False, None, None),              # nombre para mostrar en avisos y en el monitor
     "version_opencode": ("str", False, None, None),
     "vpn": ("bool", False, None, None),
+    "a_pedido": ("bool", False, None, None),          # solo si se elige por Telegram (herramienta claude)
     "modelo": ("str", False, None, None),             # modelo propio: este agente no usa los del lote
 }
 ESQ_MODELO = {
@@ -180,6 +183,14 @@ def validar_ficha(ruta: Path) -> Resultado:
             for campo in ("api", "clave_api_archivo", "carpeta_trabajo"):
                 if campo not in a:
                     res.error(d, f"un agente opencode activo necesita «{campo}»")
+        if a.get("herramienta") == A_PEDIDO:
+            if a.get("a_pedido") is not True or a.get("roles") != ["worker"]:
+                res.error(d, "Claude Code solo puede ser worker y con «a_pedido = true»")
+            for campo in ("api", "api_archivos", "clave_api_archivo", "carpeta_trabajo", "modelo"):
+                if campo not in a:
+                    res.error(d, f"un agente claude necesita «{campo}»")
+        elif a.get("a_pedido") is True:
+            res.error(d, "«a_pedido» solo vale para Claude Code")
     for i, m in enumerate(modelos, 1):
         d = f"{n} [[modelo]] #{i}"
         revisar_tabla(m, ESQ_MODELO, d, res)
@@ -217,7 +228,8 @@ def validar_ficha(ruta: Path) -> Resultado:
         if isinstance(a.get("maquina"), str) and a["maquina"] not in nombres_maq:
             res.error(f"{n} [[agente]] #{i}", f"la máquina «{a['maquina']}» no está en la ficha")
     activos = [a for a in agentes if a.get("estado") == "activo"]
-    if agentes and not any(isinstance(a.get("roles"), list) and "worker" in a["roles"] for a in activos):
+    if agentes and not any(isinstance(a.get("roles"), list) and "worker" in a["roles"] and not a.get("a_pedido")
+                           for a in activos):
         res.error(n, "ningún agente activo tiene el rol worker")
     if modelos and not any(m.get("aprobado") is True and isinstance(m.get("roles"), list) and "worker" in m["roles"] for m in modelos):
         res.error(n, "ningún modelo aprobado tiene el rol worker")

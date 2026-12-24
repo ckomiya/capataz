@@ -213,6 +213,12 @@ Para prestar la laptop, y mientras dure el lote:
 
 Límites: los datos de OpenCode del puente y su clave quedan en `~/.capataz-puente`. Las condiciones de OpenCode prohíben usar varias **cuentas** para saltarse sus límites; no dicen nada sobre usar el cupo sin cuenta de dos máquinas, así que ese uso queda a tu criterio. Mientras el puente está cerrado, otro programa de la Pi podría escuchar en esos puertos: el código del modelo corre allí como `worker`.
 
+### Claude Code a pedido (laptop)
+
+Un worker que nunca es principal ni respaldo: solo aparece en «Elegir agente» de Telegram, cuando un lote de la laptop se pausa por cupo, y trabaja **únicamente la tarea en curso**. Corre `claude -p` (Sonnet) en la laptop con tu sesión de Claude Code, o sea tu plan y sin API key; la Pi no ve ese login. Solo puede leer y editar en la carpeta del worker: sin comandos, sin MCP, sin la configuración del proyecto ni la tuya. Los tokens quedan anotados por tarea. Si tu plan se agota, el lote avisa y vuelve a los gratuitos.
+
+Para usarlo: Claude Code instalado y con sesión iniciada en la laptop, `capataz puente` reiniciado con el código nuevo, y la ficha con su `[[agente]]` (`herramienta = "claude"`, `a_pedido = true`; ver `ejemplos/pi/ficha-prueba-laptop.toml`).
+
 ### Un lote por máquina (varios devs)
 
 Cada máquina es un «dev» y lleva su propio lote, del mismo proyecto o de otro. El capataz corre solo en la Pi: reparte, corre las pruebas, manda a revisar y avisa. La Pi además es un dev.
