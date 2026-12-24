@@ -1,4 +1,4 @@
-"""Web de configuración: nombres de los agentes (comunes) y, por proyecto, su orden y uso. Aparte del monitor, que solo lee.
+"""Web de configuración: agentes (su nombre, común a todos) y, por proyecto, su orden y uso. Aparte del monitor, que solo lee.
 
 Escucha en 127.0.0.1 (se publica con Tailscale) y pide contraseña. Sin JavaScript: formularios. Solo escribe el
 archivo de ajustes y los `equipo-<proyecto>.json` que mira el monitor. No lanza lotes ni ejecuta nada.
@@ -172,6 +172,9 @@ ESTILO = (f":root{{{_CLARO}}}@media(prefers-color-scheme:dark){{:root{{{_OSCURO}
 *{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0 auto;max-width:46rem;padding:1rem;color:var(--texto);background:var(--fondo);line-height:1.4}
 a{color:var(--azul);text-decoration:none}header{display:flex;flex-wrap:wrap;gap:.6rem;justify-content:space-between;align-items:center}
 h1{font-size:1.25rem;margin:0}h2{font-size:.8rem;margin:1.5rem 0 .5rem;text-transform:uppercase;letter-spacing:.06em;color:var(--suave)}
+.secciones{display:flex;gap:1.4rem;margin:1.2rem 0 0;border-bottom:1px solid var(--borde)}
+.secciones a{padding:.4rem .1rem .6rem;color:var(--suave);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
+.secciones a[aria-current]{color:var(--texto);border-bottom-color:var(--azul)}
 .temas{display:flex;border:1px solid var(--borde);border-radius:999px;overflow:hidden;background:var(--caja);font-size:.85rem}
 .temas a{padding:.35rem .75rem;color:var(--suave)}.temas a[aria-current]{background:var(--azul);color:var(--sobre)}
 nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0 .5rem}nav a{border:1px solid var(--borde);background:var(--caja);border-radius:999px;padding:.45rem .9rem}
@@ -216,10 +219,16 @@ def pagina_entrada(aviso: str = "", tema: str = "auto") -> bytes:
 
 
 def _menu(todas: dict[str, dict], actual: str) -> str:
-    enlaces = [(n, f"/?ficha={quote(n)}", str(d["proyecto"].get("nombre"))) for n, d in todas.items()]
-    enlaces.append(("nombres", "/nombres", "Nombres"))
-    return "<nav>" + "".join(f"<a href='{url}'{' aria-current=page' if n == actual else ''}>{escape(texto)}</a>"
-                             for n, url, texto in enlaces) + "</nav>"
+    """Dos secciones (Proyectos y Agentes); los proyectos cuelgan de la primera."""
+    en_agentes = actual == "agentes"
+    res = ("<div class=secciones>"
+           f"<a href='/'{'' if en_agentes else ' aria-current=true'}>Proyectos</a>"
+           f"<a href='/agentes'{' aria-current=true' if en_agentes else ''}>Agentes</a></div>")
+    if en_agentes:
+        return res
+    return res + "<nav aria-label=Proyecto>" + "".join(
+        f"<a href='/?ficha={quote(n)}'{' aria-current=page' if n == actual else ''}>"
+        f"{escape(str(d['proyecto'].get('nombre')))}</a>" for n, d in todas.items()) + "</nav>"
 
 
 def _salir(token: str) -> str:
@@ -228,10 +237,10 @@ def _salir(token: str) -> str:
 
 
 def pagina_nombres(todas: dict[str, dict], actuales: dict, token: str, aviso: str = "", tema: str = "auto") -> bytes:
-    partes = [_aviso(aviso), _menu(todas, "nombres"),
+    partes = [_aviso(aviso), _menu(todas, "agentes"),
               "<p class=suave>Un nombre por máquina, rol y programa. Vale en todos los proyectos. "
               "Vacío: vuelve al original.</p>",
-              f"<form method=post action=/nombres><input type=hidden name=token value='{token}'>"]
+              f"<form method=post action=/agentes><input type=hidden name=token value='{token}'>"]
     maquina = None
     combinaciones = _combinaciones(todas)
     for clave in sorted(combinaciones, key=lambda c: (str(combinaciones[c][0].get("maquina")), c.split("|")[1] != "worker", c)):
@@ -246,8 +255,8 @@ def pagina_nombres(todas: dict[str, dict], actuales: dict, token: str, aviso: st
         partes.append(f"<label class=nombre><span><b>{escape(roles)}</b> con {escape(str(a.get('herramienta')))}<br>"
                       f"<span class=suave>{escape(usan)}</span></span>"
                       f"<input name='alias:{escape(clave)}' value='{escape(str(valor))}' maxlength=20></label>")
-    partes.append("<p class=acciones><button class=primario>Guardar nombres</button></p></form>" + _salir(token))
-    return _documento("".join(partes), tema, "/nombres")
+    partes.append("<p class=acciones><button class=primario>Guardar</button></p></form>" + _salir(token))
+    return _documento("".join(partes), tema, "/agentes")
 
 
 def _modelo_corto(modelo: str) -> str:
@@ -294,7 +303,7 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
     partes.append("<p class=acciones><button class=primario>Guardar</button> "
                   "<button name=restablecer value=1>Volver a la ficha original</button></p>"
                   "<p class=suave>Los cambios valen desde el siguiente lote que lances. «Volver a la ficha original» "
-                  "deshace el orden y el uso de este proyecto, no los nombres.</p></form>" + _salir(token))
+                  "deshace el orden y el uso de este proyecto, no los nombres de los agentes.</p></form>" + _salir(token))
     return _documento("".join(partes), tema, f"/?ficha={quote(nombre)}")
 
 
@@ -369,11 +378,11 @@ class _Peticion(BaseHTTPRequestHandler):
         if url.path == "/tema":
             tema = consulta.get("t", ["auto"])[0]
             vuelta = consulta.get("v", [""])[0]
-            if not (vuelta == "/nombres" or vuelta.startswith("/?ficha=")) or not vuelta.isprintable():
+            if not (vuelta == "/agentes" or vuelta.startswith("/?ficha=")) or not vuelta.isprintable():
                 vuelta = "/"
             return self._enviar(303, cabeceras={"Location": quote(vuelta, safe="/?=%.-_"), "Set-Cookie":
                                 f"tema={tema if tema in TEMAS else 'auto'}; SameSite=Lax; Path=/; Max-Age=31536000"})
-        if url.path not in ("/", "/nombres"):
+        if url.path not in ("/", "/agentes"):
             return self._enviar(404, b"No encontrado")
         sesion, tema = self._sesion(), self._tema()
         if not sesion:
@@ -381,7 +390,7 @@ class _Peticion(BaseHTTPRequestHandler):
         aviso = "Guardado. Vale desde el siguiente lote." if consulta.get("ok") else ""
         try:
             todas, actuales = fichas(self.server.fichas), ajustes.leer()
-            if url.path == "/nombres":
+            if url.path == "/agentes":
                 cuerpo = pagina_nombres(todas, actuales, sesion[1], aviso, tema)
             else:
                 cuerpo = pagina(todas, actuales, consulta.get("ficha", [""])[0], sesion[1], aviso, tema)
@@ -408,7 +417,7 @@ class _Peticion(BaseHTTPRequestHandler):
         if self.path == "/salir":
             self.server.sesiones.pop(sesion[0], None)
             return self._enviar(303, cabeceras={"Location": "/"})
-        if self.path not in ("/guardar", "/nombres"):
+        if self.path not in ("/guardar", "/agentes"):
             return self._enviar(404, b"No encontrado")
         self._guardar(formulario, sesion[1])
 
@@ -423,7 +432,7 @@ class _Peticion(BaseHTTPRequestHandler):
                                      f"sesion={cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESION_S}"})
 
     def _guardar(self, formulario: dict, token: str):
-        de_nombres = self.path == "/nombres"
+        de_nombres = self.path == "/agentes"
         nombre, todas, tema = formulario.get("ficha", ""), {}, self._tema()
 
         def mostrar(actuales: dict, aviso: str) -> bytes:
@@ -448,4 +457,4 @@ class _Peticion(BaseHTTPRequestHandler):
             aviso = self.server.actualizar_equipos()
         if aviso:
             return self._enviar(200, mostrar(nuevos, "Guardado." + aviso))
-        self._enviar(303, cabeceras={"Location": "/nombres?ok=1" if de_nombres else f"/?ficha={quote(nombre)}&ok=1"})
+        self._enviar(303, cabeceras={"Location": "/agentes?ok=1" if de_nombres else f"/?ficha={quote(nombre)}&ok=1"})

@@ -180,17 +180,17 @@ def test_la_orden_web_pide_la_contrasena(tmp_path, monkeypatch, capsys):
     assert "web-clave" in capsys.readouterr().out
 
 
-def test_la_pagina_de_nombres_es_comun_a_todos_los_proyectos(web):
+def test_la_pagina_de_agentes_es_comun_a_todos_los_proyectos(web):
     t = token(web)
-    codigo, html = web("/nombres")
+    codigo, html = web("/agentes")
     assert codigo == 200 and "QUIRÓN" in html and "MORBIUS" in html and "CÓNDOR" in html
     assert "name='alias:" not in web(f"/?ficha={FICHA}")[1]
-    assert web("/nombres", {"token": t, "alias:pi|worker|opencode": "LINCE"})[0] == 303
+    assert web("/agentes", {"token": t, "alias:pi|worker|opencode": "LINCE"})[0] == 303
     assert "LINCE" in web(f"/?ficha={FICHA}")[1]
 
 
 def test_el_tema_se_recuerda_y_no_redirige_fuera(web):
-    assert web("/tema?t=oscuro&v=%2Fnombres")[0] == 303
+    assert web("/tema?t=oscuro&v=%2Fagentes")[0] == 303
     assert "data-tema=oscuro" in web("/")[1]
     assert web("/tema?t=raro&v=https%3A%2F%2Fejemplo.invalid")[0] == 303
     assert "data-tema=auto" in web("/")[1]
