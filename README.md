@@ -1,4 +1,4 @@
-# capataz
+# Capataz: orquestador sin IA para agentes de código
 
 Programa de control sin IA para repartir un lote de tareas entre agentes OpenCode, con pruebas y revisión humana antes de integrar. Python 3.11+, solo biblioteca estándar.
 
