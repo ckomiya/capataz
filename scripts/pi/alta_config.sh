@@ -1,0 +1,50 @@
+#!/bin/sh
+# Instala o reinicia la web de configuración (127.0.0.1:8091). Repetirlo no daña nada; la contraseña se pide una vez.
+#   sudo sh /home/capataz/capataz/scripts/pi/alta_config.sh
+# Para quitarla: sudo systemctl disable --now capataz-config
+set -eu
+[ "$(id -u)" = 0 ] || { echo "correr con sudo"; exit 1; }
+PUERTO=8091
+if [ ! -e /home/capataz/.config/capataz/web_clave ]; then
+    sudo -u capataz -H sh -c 'cd /home/capataz/capataz && python3 -m capataz web-clave'
+fi
+# Nombres con los que se puede llegar por Tailscale (además de 127.0.0.1 y localhost).
+NOMBRES=""
+if command -v tailscale >/dev/null 2>&1; then
+    NOMBRES="$(tailscale status --json | python3 -c '
+import json, re, sys
+yo = json.load(sys.stdin).get("Self") or {}
+completo = (yo.get("DNSName") or "").rstrip(".")
+vistos = [completo, completo.split(".")[0]] + list(yo.get("TailscaleIPs") or [])[:1]
+print(" ".join(n for n in vistos if re.fullmatch(r"[A-Za-z0-9.-]+", n)))
+')"
+fi
+EXTRA=""
+for n in $NOMBRES; do EXTRA="$EXTRA --host-permitido $n"; done
+cat > /etc/systemd/system/capataz-config.service <<UNIDAD
+[Unit]
+Description=capataz: web de configuración (127.0.0.1:$PUERTO)
+
+[Service]
+User=capataz
+WorkingDirectory=/home/capataz/capataz
+Environment=HOME=/home/capataz
+ExecStart=/usr/bin/python3 -B -u -m capataz web --puerto $PUERTO --pizarras /srv/pizarras$EXTRA
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target
+UNIDAD
+systemctl daemon-reload
+systemctl enable --quiet capataz-config.service
+systemctl restart capataz-config.service
+sleep 2
+systemctl is-active --quiet capataz-config.service \
+    || { echo "no arrancó: journalctl -u capataz-config -n 20"; exit 1; }
+echo "En marcha. Para verla desde fuera (mira antes: tailscale serve status):"
+echo "  sudo tailscale serve --bg --https=8444 http://127.0.0.1:$PUERTO"

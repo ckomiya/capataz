@@ -188,3 +188,18 @@ def test_la_ficha_de_prueba_de_la_laptop_solo_usa_workers_de_la_laptop(tmp_path)
                                                                                  "laptop-opencode-worker",
                                                                                  "laptop-claude-worker"]
     assert "--remoto" not in args
+
+
+def test_el_lote_lleva_una_copia_de_los_ajustes(tmp_path):
+    casa, _, _, entorno = preparar(tmp_path, "ficha-monitor.toml")
+    guardados = casa / ".config" / "capataz" / "ajustes.json"
+    guardados.parent.mkdir(parents=True)
+    guardados.write_text(json.dumps({"fichas": {"ficha-monitor.toml": {"uso": {"pi-opencode-worker-deepseek": "apagado"}}}}),
+                         encoding="utf-8")
+    r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA="ejemplos/pi/ficha-monitor.toml", **entorno)
+    assert r.returncode == 0, r.stderr + r.stdout
+    args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
+    assert "pi-opencode-worker-deepseek" not in args and "pi-opencode-worker" in args
+    copia = Path(valor(args, "--ajustes"))
+    guardados.write_text("{}", encoding="utf-8")
+    assert "apagado" in copia.read_text(encoding="utf-8")
