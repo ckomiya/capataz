@@ -339,7 +339,7 @@ def cliente_desde_ficha(ruta_ficha, nombre: str | None = None, **extra):
     import stat
     from pathlib import Path
 
-    from .ficha import HERRAMIENTAS, leer_toml, validar_ficha
+    from .ficha import A_PEDIDO, HERRAMIENTAS, leer_toml, validar_ficha
     from .comun import Resultado
 
     ruta = Path(ruta_ficha)
@@ -347,7 +347,7 @@ def cliente_desde_ficha(ruta_ficha, nombre: str | None = None, **extra):
     if chequeo.errores:
         raise ErrorApi("la ficha tiene errores (corre `validar`): " + chequeo.errores[0])
     datos = leer_toml(ruta, Resultado())
-    candidatos = [a for a in datos["agente"] if a["estado"] == "activo" and a["herramienta"] in HERRAMIENTAS
+    candidatos = [a for a in datos["agente"] if a["estado"] == "activo" and a["herramienta"] in (*HERRAMIENTAS, *([A_PEDIDO] if nombre else []))
                   and (nombre is None or a["nombre"] == nombre)]
     if not candidatos:
         raise ErrorApi("no hay un agente opencode activo" + (f" llamado «{nombre}»" if nombre else "") + " en la ficha")
@@ -360,4 +360,7 @@ def cliente_desde_ficha(ruta_ficha, nombre: str | None = None, **extra):
         raise ErrorApi(f"no se pudo leer el archivo de la clave ({e.__class__.__name__})")
     if os.name == "posix" and modo & (stat.S_IRWXG | stat.S_IRWXO):
         raise ErrorApi("el archivo de la clave debe tener permisos 600 (solo su dueño)")
+    if agente["herramienta"] == A_PEDIDO:
+        from .claude_code import ClienteClaude
+        return ClienteClaude(agente["api"], clave), agente
     return ClienteOpenCode(agente["api"], clave, vpn=agente.get("vpn") is True, **extra), agente

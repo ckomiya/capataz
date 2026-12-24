@@ -7,7 +7,7 @@ etapa = "mvp"                 # mvp | crecimiento | mantenimiento
 criticidad = "prototipo"      # prototipo | critico
 prioridad = "cuota"           # cuota | rapidez
 cuota_max_lote = 200000       # tokens ponderados de Claude por lote
-proveedores_permitidos = ["opencode", "openrouter"]
+proveedores_permitidos = ["opencode", "openrouter", "claude"]
 rama_principal = "main"
 hogar_control = "pi"          # máquina donde vive el capataz
 remoto = "git@github.com:ckomiya/gastos-exp.git"
@@ -55,6 +55,22 @@ carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
 version_opencode = "1.19.6"
 modelo = "opencode/subq-savant-1.4-free"
 
+# Claude Code «a pedido»: nunca es principal ni respaldo. Solo aparece en «Elegir agente» de Telegram y trabaja
+# la tarea en curso, con tu sesión de Claude Code de la laptop (tu plan, sin API key). Necesita el puente abierto.
+[[agente]]
+nombre = "laptop-claude-worker"
+alias = "CÓNDOR"
+maquina = "laptop"
+herramienta = "claude"
+roles = ["worker"]
+estado = "activo"
+a_pedido = true
+api = "http://127.0.0.1:4100"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"
+modelo = "claude/sonnet"
+
 [[agente]]
 nombre = "pi-openrouter-revisor"   # el mismo servidor que pi-opencode-revisor, con un modelo de OpenRouter
 alias = "ARGOS"
@@ -93,6 +109,13 @@ clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la cla
 carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
 modelo = "opencode/subq-savant-1.4-free"
+
+[[modelo]]
+id = "claude/sonnet"
+grupo_cupo = "claude-pro"
+gratuito = false
+aprobado = true
+roles = ["worker"]
 
 [[modelo]]
 id = "opencode/deepseek-v4.1-flash-free"

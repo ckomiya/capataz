@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hmac
+import json
 import os
 import re
 import secrets
@@ -19,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from . import carpeta as _carpeta
+from .claude_code import MAX_PEDIDO, Corredor
 from .opencode_api import ClienteOpenCode, a_json, INACTIVA
 from .permisos import como_variable, revisor_como_variable
 from .trabajo import vaciar
@@ -64,7 +66,8 @@ def abortar_ocupadas(cliente: ClienteOpenCode) -> None:
             cliente.abortar(sid)
 
 
-def servidor_carpeta(puerto: int, trabajo: Path, clave: str, antes_de_cambiar=lambda: None) -> HTTPServer:
+def servidor_carpeta(puerto: int, trabajo: Path, clave: str, antes_de_cambiar=lambda: None,
+                     claude: Corredor | None = None) -> HTTPServer:
     esperado = "Basic " + base64.b64encode(f"opencode:{clave}".encode()).decode()
 
     recibida = False  # hasta que la Pi mande una carpeta, la de aquí no sirve: el puente la vacía al arrancar
@@ -85,14 +88,56 @@ def servidor_carpeta(puerto: int, trabajo: Path, clave: str, antes_de_cambiar=la
             if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), esperado.encode()):
                 self._responder(401)
                 return False
-            if self.path != "/carpeta":
-                self._responder(404)
-                return False
             return True
+
+        def _json(self, datos: dict) -> None:
+            self._responder(200, json.dumps(datos).encode("utf-8"))
+
+        def _tarea_claude(self) -> str | None:
+            """El id de /claude/<id>, o None si la ruta no es esa."""
+            m = re.fullmatch(r"/claude/([0-9a-f]{1,32})", self.path)
+            return m.group(1) if m and claude is not None else None
+
+        def do_POST(self):
+            if not self._permitido():
+                return
+            if self.path != "/claude":
+                return self._responder(404)
+            if claude is None:
+                return self._responder(501)
+            try:
+                largo = int(self.headers.get("Content-Length", ""))
+                if not 0 < largo <= MAX_PEDIDO:
+                    return self._responder(413)
+                pedido = json.loads(self.rfile.read(largo))["pedido"]
+                if not recibida or not isinstance(pedido, str):
+                    return self._responder(409)
+                ident = claude.empezar(pedido)
+            except (ValueError, KeyError, TypeError, OSError):
+                return self._responder(400)
+            if ident is None:
+                return self._responder(409)
+            self._json({"id": ident})
+
+        def do_DELETE(self):
+            if not self._permitido():
+                return
+            ident = self._tarea_claude()
+            if ident is None:
+                return self._responder(404)
+            if ident == claude.ident and not claude.abortar():
+                return self._responder(500)
+            self._json({})
 
         def do_GET(self):
             if not self._permitido():
                 return
+            ident = self._tarea_claude()
+            if ident is not None:
+                estado = claude.estado(ident)
+                return self._json(estado) if estado else self._responder(404)
+            if self.path != "/carpeta":
+                return self._responder(404)
             if not recibida:  # el puente se reinició a media tarea: devolver esto borraría el proyecto
                 return self._responder(409)
             try:
@@ -105,6 +150,8 @@ def servidor_carpeta(puerto: int, trabajo: Path, clave: str, antes_de_cambiar=la
             nonlocal recibida
             if not self._permitido():
                 return
+            if self.path != "/carpeta":
+                return self._responder(404)
             try:
                 largo = int(self.headers.get("Content-Length", ""))
                 if not 0 < largo <= _carpeta.MAX_PAQUETE:
@@ -178,7 +225,7 @@ def correr(base: Path, llave: Path, destino: str, opencode: str) -> int:
     registros = base / "registros"
     registros.mkdir(parents=True, exist_ok=True)
     procesos, archivos = [], []
-    servidor = None
+    servidor = claude = None
     try:
         for rol, permiso in (("worker", como_variable([])), ("revisor", revisor_como_variable())):
             carpeta = base / f"carpeta-{rol}"
@@ -200,8 +247,19 @@ def correr(base: Path, llave: Path, destino: str, opencode: str) -> int:
             else:
                 raise ErrorPuente(f"OpenCode ({rol}) no responde: mira {registros / (rol + '.log')}")
         worker = ClienteOpenCode(f"http://127.0.0.1:{PUERTOS['worker'][0]}", clave)
-        servidor = servidor_carpeta(PUERTOS["carpeta"][0], base / "carpeta-worker", clave,
-                                    lambda: abortar_ocupadas(worker))
+        programa_claude = shutil.which("claude")
+        if programa_claude:
+            claude = Corredor(programa_claude, base / "carpeta-worker", _matar)
+            print("Claude Code encontrado: disponible a pedido (usa tu sesión y tu plan).")
+        else:
+            print("Sin Claude Code en esta máquina: no estará disponible a pedido.")
+
+        def antes_de_cambiar():
+            if claude is not None:
+                claude.abortar()
+            abortar_ocupadas(worker)
+
+        servidor = servidor_carpeta(PUERTOS["carpeta"][0], base / "carpeta-worker", clave, antes_de_cambiar, claude)
         threading.Thread(target=servidor.serve_forever, daemon=True).start()
 
         print(f"OpenCode {version} listo. Abriendo el túnel a {destino}. Déjalo abierto; Ctrl+C para cerrar.")
@@ -224,6 +282,8 @@ def correr(base: Path, llave: Path, destino: str, opencode: str) -> int:
         if servidor is not None:
             servidor.shutdown()
             servidor.server_close()
+        if claude is not None:
+            claude.abortar()
         for p in procesos:
             _matar(p)
         for f in archivos:

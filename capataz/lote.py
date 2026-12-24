@@ -83,6 +83,7 @@ class Agente:
     modelo: str | None = None  # modelo propio (otra herramienta, otros nombres); None = los del lote
     etiqueta: str | None = None  # cómo se le nombra en los avisos, p. ej. «Kilo de la Pi»
     servidor: str | None = None  # su «api»: si no responde, caen todas las entradas que la comparten
+    a_pedido: bool = False       # solo trabaja si Chris lo elige, y solo en la tarea en curso
 
 
 @dataclass
@@ -155,10 +156,14 @@ class Lote:
     # --- respaldo entre máquinas ------------------------------------------
     def _agente(self, quien: str) -> Agente:
         """El primero que no se haya descartado (si no queda ninguno, el último): el elegido por Telegram y
-        después los demás, en el orden de la ficha."""
+        después los demás, en el orden de la ficha. Los «a pedido» solo cuando se pidieron para esta tarea."""
         lista = self.agentes[quien]
+        pedido = (self.p.estado.get("pedido") or {}).get(quien)
+        for i, a in enumerate(lista):
+            if a.a_pedido and a.nombre == pedido and i not in self._fuera[quien]:
+                return a
         elegido = (self.p.estado.get("elegido") or {}).get(quien)
-        orden = sorted(range(len(lista)), key=lambda i: lista[i].nombre != elegido)
+        orden = sorted((i for i, a in enumerate(lista) if not a.a_pedido), key=lambda i: lista[i].nombre != elegido)
         return lista[next((i for i in orden if i not in self._fuera[quien]), orden[-1])]
 
     def _cambiar(self, quien: str, tarea: TareaLote, motivo: str, por_cupo: bool = False,
@@ -167,14 +172,17 @@ class Lote:
         lista = self.agentes[quien]
         actual = self._agente(quien)
         if renueva:
-            self._renuevan.append(renueva)
+            if not actual.a_pedido:  # que vuelva tu plan no hace que el lote pueda seguir solo
+                self._renuevan.append(renueva)
             self._hasta[quien][lista.index(actual)] = renueva
         self._fuera[quien][lista.index(actual)] = "cupo" if por_cupo else "sin_conexion"
         if caido and actual.servidor:  # el mismo servidor con otro modelo tampoco va a responder
             for i, a in enumerate(lista):
                 if a.servidor == actual.servidor:
                     self._fuera[quien].setdefault(i, "sin_conexion")
-        if len(self._fuera[quien]) >= len(lista):
+        if actual.a_pedido:
+            self.p.estado["pedido"].pop(quien, None)
+        if all(i in self._fuera[quien] for i, a in enumerate(lista) if not a.a_pedido):
             return False
         nuevo = self._agente(quien)
         self.p.estado[f"agente_{quien}"] = nuevo.nombre
@@ -356,8 +364,10 @@ class Lote:
                 break
             respuesta, fuente = self._preguntar_agente(quien, pausa["tarea"], espera)
             if respuesta.startswith("agente"):
-                nuevo = lista[int(respuesta.removeprefix("agente"))].nombre
-                p.estado.setdefault("elegido", {})[quien] = nuevo
+                agente = lista[int(respuesta.removeprefix("agente"))]
+                nuevo = agente.nombre
+                p.estado.get("pedido", {}).pop(quien, None)
+                p.estado.setdefault("pedido" if agente.a_pedido else "elegido", {})[quien] = nuevo
                 p.guardar()
                 p.anotar("agente_elegido", quien=quien, agente=nuevo)
                 return "reintentar"
@@ -400,7 +410,7 @@ class Lote:
             elif i in self._fuera[quien]:
                 estado = "falló"
             else:
-                estado = "disponible"
+                estado = "a pedido, usa tu plan Pro (solo esta tarea)" if a.a_pedido else "disponible"
             lineas.append(f"• {alias} · {modelo}: {estado}")
         texto = (f"{self._de_quien()}¿qué agente de {quien} pruebo primero? Los demás quedan de respaldo.\n"
                  + "\n".join(lineas))
@@ -557,10 +567,12 @@ class Lote:
             if rev.decision == "aprobado":
                 t["commit"], t["revision"], t["estado"] = sha, rev.decision, SIN_INTEGRAR
                 self.p.guardar()  # aprobación anotada antes de avanzar la rama
+                self.p.estado.pop("pedido", None)
                 self._integrar(tarea, t)
                 return "ok"
             detalle = rev.motivo if rev.decision == "escalar" else rev.compuerta[-500:]
             self._fallo(tarea, t, f"{rev.decision}: {detalle}")
+        self.p.estado.pop("pedido", None)
         t["estado"] = ESCALADA
         self.p.guardar()
         self.p.anotar("tarea_escalada", tarea=tarea.id, fallos=len(t["fallos"]))

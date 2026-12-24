@@ -81,7 +81,7 @@ with open(e["RUTA_FICHA"], "rb") as f:
     agentes = tomllib.load(f)["agente"]
 # Los workers son los del dev; los revisores, todos (se turnan entre lotes).
 for rol in ("worker", "revisor"):
-    activos = [a for a in agentes if a.get("estado") == "activo" and a.get("herramienta") in ("opencode", "kilo")
+    activos = [a for a in agentes if a.get("estado") == "activo" and a.get("herramienta") in ("opencode", "kilo", "claude")
                and rol in a.get("roles", [])]
     nombres = [a["nombre"] for a in activos if rol == "revisor" or a.get("maquina") == e["DEV"]]
     if not nombres:
