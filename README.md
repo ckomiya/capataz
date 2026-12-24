@@ -347,6 +347,6 @@ Si quedan tareas escaladas o bloqueadas, `python -m capataz lider cierre --proye
 
 [MIT](LICENSE).
 
-## Planificar un lote con `/planificar-lote`
+## Planificar un lote con `/capataz-planificar`
 
-La skill de `skills/planificar-lote/SKILL.md` se copia a `.claude/skills/planificar-lote/SKILL.md` de cada proyecto (la fuente es esta: si cambia, se vuelve a copiar). En Claude Code, dentro del proyecto: `/planificar-lote` y lo que quieres. En OpenCode: `@planificar-lote`. Pide el formato a `capataz lider pedido`, valida el lote y abre el PR; no programa, no elige agentes y no lanza nada. Solo se usa cuando la llamas.
+La skill de `skills/capataz-planificar/SKILL.md` se copia a `.claude/skills/capataz-planificar/SKILL.md` de cada proyecto (la fuente es esta: si cambia, se vuelve a copiar). En Claude Code, dentro del proyecto: `/capataz-planificar` y lo que quieres. En OpenCode: `@capataz-planificar`. Pide el formato a `capataz lider pedido`, valida el lote y abre el PR; no programa, no elige agentes y no lanza nada. Solo se usa cuando la llamas.

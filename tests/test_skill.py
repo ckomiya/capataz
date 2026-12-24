@@ -1,4 +1,4 @@
-"""La skill /planificar-lote: manual, y la orden que indica funciona con cada ficha."""
+"""La skill /capataz-planificar: manual, y la orden que indica funciona con cada ficha."""
 import tomllib
 from pathlib import Path
 
@@ -7,12 +7,12 @@ import pytest
 from capataz.cli import main
 
 RAIZ = Path(__file__).resolve().parent.parent
-TEXTO = (RAIZ / "skills" / "planificar-lote" / "SKILL.md").read_text(encoding="utf-8")
+TEXTO = (RAIZ / "skills" / "capataz-planificar" / "SKILL.md").read_text(encoding="utf-8")
 
 
 def test_solo_se_usa_cuando_la_persona_la_llama():
     cabecera = TEXTO.split("---")[1]
-    assert "name: planificar-lote" in cabecera
+    assert "name: capataz-planificar" in cabecera
     assert "disable-model-invocation: true" in cabecera
     assert "opencode/autoinvoke: false" in cabecera
 
