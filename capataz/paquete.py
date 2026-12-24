@@ -127,6 +127,12 @@ def _ciclo(deps: dict[str, list[str]]):
     return None
 
 
+def lotes_previos(campos: dict) -> list[str]:
+    """Los lotes de «Depende de lote» (en `lote.md`): deben estar fusionados antes de lanzar este."""
+    texto = campos.get("depende de lote", "")
+    return [] if normalizar(texto) in ("", "ninguno", "ninguna") else [x.rstrip(".") for x in _lista(texto)]
+
+
 def validar_lote(carpeta: Path, proyecto: Path | None = None) -> Resultado:
     res = Resultado()
     if not carpeta.is_dir():
@@ -140,6 +146,11 @@ def validar_lote(carpeta: Path, proyecto: Path | None = None) -> Resultado:
         campos, _ = _cabecera_y_secciones(lineas)
         if not campos.get("variante"):
             res.error("lote.md", "falta el campo «Variante»")
+        for previo in lotes_previos(campos):
+            if previo == carpeta.name:
+                res.error("lote.md", "un lote no puede depender de sí mismo")
+            elif proyecto is not None and not (proyecto / "lotes" / previo).is_dir():
+                res.error("lote.md", f"«Depende de lote» nombra {previo}, que no existe en lotes/")
 
     archivos = sorted((p for p in carpeta.iterdir() if RE_TAREA.match(p.name)), key=lambda p: int(RE_TAREA.match(p.name).group(1)))
     if not archivos:

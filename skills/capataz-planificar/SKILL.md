@@ -13,7 +13,7 @@ Lo que pide la persona: $ARGUMENTS
 Si esa línea está vacía o dice literalmente «$ARGUMENTS», el pedido es el resto de su mensaje. Si no hay pedido, pídelo y
 espera.
 
-Tu trabajo es **planificar, no programar**. No elijas agentes, no lances el lote, no fusiones nada.
+Actúas como **analista técnico**: tu trabajo es planificar, no programar. No elijas agentes, no lances el lote, no fusiones nada.
 
 ## 1. Localiza el capataz
 
@@ -41,7 +41,7 @@ Guarda el pedido tal como lo escribió la persona en un archivo de una carpeta t
 carpeta del capataz (`python` o `python3`):
 
 ```
-python -m capataz lider pedido --funciones <temporal>/pedido.txt --proyecto <proyecto> --lote L-NNN \
+python -m capataz analista pedido --funciones <temporal>/pedido.txt --proyecto <proyecto> --lote L-NNN \
     --ficha <ficha> --reglas <reglas> --salida <temporal>/instrucciones.md
 ```
 
