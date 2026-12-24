@@ -269,7 +269,8 @@ def correr(base: Path, llave: Path, destino: str, opencode: str) -> int:
                 raise ErrorPuente(f"OpenCode se cerró: mira {registros}")
             if tunel is None or tunel.poll() is not None:
                 if tunel is not None:
-                    print("El túnel se cortó; reintento en 10 s.")
+                    print("El túnel se cortó; reintento en 10 s. Si arriba dice «remote port forwarding failed», la Pi "
+                          "aún guarda la conexión anterior: no hagas nada, se libera sola en un minuto.")
                     time.sleep(10)
                     procesos.remove(tunel)
                 tunel = subprocess.Popen(ssh)
