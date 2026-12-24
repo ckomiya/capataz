@@ -1,5 +1,5 @@
 ---
-name: planificar-lote
+name: capataz-planificar
 description: Convierte un pedido en un lote del capataz (tareas validadas y un PR). Solo cuando la persona la llama.
 disable-model-invocation: true
 metadata:
