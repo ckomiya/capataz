@@ -296,7 +296,7 @@ El servicio `capataz-escucha` solo atiende el chat de la ficha y no lanza lotes 
 
 ### Web de configuración
 
-Cambia el nombre de los agentes (uno por máquina, rol y programa, para todos los proyectos) y, por proyecto, su orden (principal y respaldos) y su uso (activo, a pedido o apagado). No toca las fichas: guarda `~/.config/capataz/ajustes.json`, que se aplica encima. Vale desde el siguiente lote. Instalar (pide la contraseña), y repetir tras cada `git pull`:
+En «Agentes» cambias su nombre (uno por máquina, rol y programa, para todos los proyectos) y en «Proyectos», su orden (principal y respaldos) y su uso (activo, a pedido o apagado). No toca las fichas: guarda `~/.config/capataz/ajustes.json`, que se aplica encima. Vale desde el siguiente lote. Instalar (pide la contraseña), y repetir tras cada `git pull`:
 
 ```
 sudo sh /home/capataz/capataz/scripts/pi/alta_config.sh
