@@ -171,7 +171,7 @@ def esperar_servidor(api: str, segundos: int = 60) -> None:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--ficha", type=Path, default=RAIZ / "ejemplos" / "pi" / "ficha-monitor.toml")
-    p.add_argument("--agente", default="pi-kilo-revisor")
+    p.add_argument("--agente", default="pi-openrouter-revisor")
     p.add_argument("--modelo", help="probar otro modelo en el mismo servidor, sin tocar la ficha")
     p.add_argument("--python")
     p.add_argument("--casos", nargs="+", choices=list(CASOS), default=list(CASOS), help="por defecto, todos")

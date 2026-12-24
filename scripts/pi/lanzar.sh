@@ -74,7 +74,7 @@ args = [e["LOTE"], "--repo", e["REPO"], "--trabajo", "/srv/trabajo-worker",
         "--pizarra", os.path.abspath(e["PIZARRA"]),
         "--ficha", e["FICHA"], "--reglas", os.path.join(os.path.dirname(e["FICHA"]), "reglas.toml"),
         "--modelo", "opencode/subq-savant-1.4-free", "--modelo-respaldo", "opencode/deepseek-v4.1-flash-free",
-        "--modelo-revisor", "opencode/subq-savant-1.4-free", "--modelo-revisor", "opencode/deepseek-v4.1-flash-free",
+        "--modelo-revisor", "opencode/deepseek-v4.1-flash-free", "--modelo-revisor", "opencode/subq-savant-1.4-free",
         "--python", "/srv/venv-worker/bin/python", "--desde", e["DESDE"]]
 # Worker y revisor, en el orden de la ficha: el primero manda y los demás son respaldo.
 with open(e["RUTA_FICHA"], "rb") as f:

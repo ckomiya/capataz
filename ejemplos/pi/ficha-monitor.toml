@@ -27,7 +27,8 @@ disponibilidad = "cuando el puente está abierto"
 
 # El orden de los agentes es el orden de preferencia de cada rol: si uno se queda sin cupo, mudo o sin respuesta,
 # sigue el siguiente. Dos entradas con la misma «api» son el mismo servidor con otro modelo.
-# Worker: Pi (subq, deepseek), Kilo. Revisor: Kilo, Pi (subq, deepseek), OpenRouter (particle-1). La laptop no tiene agentes: para volver a
+# Worker: Pi (subq, deepseek). Revisor: OpenRouter (particle-1), Pi (deepseek, subq). Los dos de Kilo quedan retirados.
+# La laptop no tiene agentes: para volver a
 # prestarla, añadir sus [[agente]] al final de cada rol (README, «Respaldo en otra máquina»). Kilo corre en la Pi
 # (scripts/pi/alta_kilo.sh) y sus modelos gratuitos pueden registrar lo que reciben: solo para proyectos sin claves
 # ni datos personales.
@@ -64,7 +65,7 @@ alias = "TALOS"
 maquina = "pi"
 herramienta = "kilo"
 roles = ["worker"]
-estado = "activo"
+estado = "retirado"   # 24 dic: el modelo gratuito de Kilo (Nemotron) falla dos días seguidos
 api = "http://127.0.0.1:4296"
 clave_api_archivo = "~/.config/capataz/kilo_clave_worker"
 carpeta_trabajo = "/srv/trabajo-worker"
@@ -72,20 +73,7 @@ version_opencode = "7.11.2"
 modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
 
 [[agente]]
-nombre = "pi-kilo-revisor"
-alias = "MINOS"
-maquina = "pi"
-herramienta = "kilo"
-roles = ["revisor"]
-estado = "activo"
-api = "http://127.0.0.1:4297"
-clave_api_archivo = "~/.config/capataz/kilo_clave_revisor"
-carpeta_trabajo = "/srv/revisor-trabajo"
-version_opencode = "7.11.2"
-modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
-
-[[agente]]
-nombre = "pi-opencode-revisor"
+nombre = "pi-openrouter-revisor"   # el mismo servidor que pi-opencode-revisor, con un modelo de OpenRouter
 alias = "ARGOS"
 maquina = "pi"
 herramienta = "opencode"
@@ -95,7 +83,7 @@ api = "http://127.0.0.1:4097"
 clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
 carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
-modelo = "opencode/subq-savant-1.4-free"
+modelo = "openrouter/particle-ai/particle-1:free"   # clave: scripts/pi/alta_openrouter.sh
 
 [[agente]]
 nombre = "pi-opencode-revisor-deepseek"
@@ -111,7 +99,7 @@ version_opencode = "1.19.6"
 modelo = "opencode/deepseek-v4.1-flash-free"
 
 [[agente]]
-nombre = "pi-openrouter-revisor"   # el mismo servidor que pi-opencode-revisor, con un modelo de OpenRouter
+nombre = "pi-opencode-revisor"
 alias = "ARGOS"
 maquina = "pi"
 herramienta = "opencode"
@@ -121,7 +109,20 @@ api = "http://127.0.0.1:4097"
 clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
 carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
-modelo = "openrouter/particle-ai/particle-1:free"   # clave: scripts/pi/alta_openrouter.sh
+modelo = "opencode/subq-savant-1.4-free"
+
+[[agente]]
+nombre = "pi-kilo-revisor"
+alias = "MINOS"
+maquina = "pi"
+herramienta = "kilo"
+roles = ["revisor"]
+estado = "retirado"   # 24 dic: el modelo gratuito de Kilo (Nemotron) falla dos días seguidos
+api = "http://127.0.0.1:4297"
+clave_api_archivo = "~/.config/capataz/kilo_clave_revisor"
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "7.11.2"
+modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
 
 [[modelo]]
 id = "opencode/deepseek-v4.1-flash-free"
