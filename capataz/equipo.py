@@ -23,7 +23,8 @@ def equipo(ficha: Path) -> dict:
     for rol in ("worker", "revisor"):
         roles[rol] = [{"nombre": a.get("nombre"), "alias": a.get("alias"), "herramienta": a.get("herramienta"),
                        "version": a.get("version_opencode"), "modelo": a.get("modelo"), "maquina": a.get("maquina"),
-                       "sistema": sistemas.get(a.get("maquina")), "estado": a.get("estado")}
+                       "sistema": sistemas.get(a.get("maquina")), "estado": a.get("estado"),
+                       **({"a_pedido": True} if a.get("a_pedido") else {})}
                       for a in datos.get("agente", []) if rol in a.get("roles", [])]
     return {"proyecto": datos["proyecto"]["nombre"],
             "actualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "roles": roles}
