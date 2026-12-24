@@ -122,7 +122,7 @@ def test_los_agentes_salen_de_la_ficha_en_orden(tmp_path):
     assert r.returncode == 0, r.stderr + r.stdout
     args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
     orden = {rol: [args[i + 1] for i, x in enumerate(args) if x == f"--agente-{rol}"] for rol in ("worker", "revisor")}
-    assert orden["worker"] == ["pi-opencode-worker", "pi-opencode-worker-deepseek"]
+    assert orden["worker"] == ["pi-opencode-worker-deepseek", "pi-opencode-worker"]
     assert orden["revisor"] == ["pi-openrouter-revisor", "pi-opencode-revisor-deepseek", "pi-opencode-revisor"]
 
 
@@ -173,7 +173,7 @@ def test_lanzar_deja_el_equipo_de_la_ficha_sin_claves_ni_direcciones(tmp_path):
     assert [a["nombre"] for a in datos["roles"]["revisor"]] == ["pi-openrouter-revisor",
                                                                "pi-opencode-revisor-deepseek", "pi-opencode-revisor",
                                                                "pi-kilo-revisor"]
-    assert datos["roles"]["worker"][0]["modelo"] == "opencode/subq-savant-1.4-free"
+    assert datos["roles"]["worker"][0]["modelo"] == "opencode/deepseek-v4.1-flash-free"
     assert "127.0.0.1" not in texto and "clave" not in texto and "~" not in texto
     assert ruta.stat().st_mode & 0o777 == 0o640
 
@@ -184,6 +184,6 @@ def test_la_ficha_de_prueba_de_la_laptop_solo_usa_workers_de_la_laptop(tmp_path)
     r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA="ejemplos/pi/ficha-prueba-laptop.toml", DEV="laptop", **entorno)
     assert r.returncode == 0, r.stderr + r.stdout
     args = json.loads((casa / "trabajo-pendiente-laptop.json").read_text(encoding="utf-8"))["args"]
-    assert [args[i + 1] for i, x in enumerate(args) if x == "--agente-worker"] == ["laptop-opencode-worker",
-                                                                                 "laptop-opencode-worker-deepseek"]
+    assert [args[i + 1] for i, x in enumerate(args) if x == "--agente-worker"] == ["laptop-opencode-worker-deepseek",
+                                                                                 "laptop-opencode-worker"]
     assert "--remoto" not in args
