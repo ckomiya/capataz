@@ -13,6 +13,15 @@ Pi:      lanzar.sh -> worker -> pruebas -> revisor -> rama lote-L-001 -> aviso p
 
 Uso diario: [El líder](#el-líder-de-tus-funciones-a-un-lote-paso-6g). Instalación: [en una Pi](#instalación-en-una-pi). Cambiar de agente: [alta y baja](#alta-y-baja-de-un-agente).
 
+## Antes de usarlo
+
+- **Es un proyecto personal y experimental**, hecho para una Raspberry Pi concreta. No tiene soporte ni garantías.
+- **Depende de modelos gratuitos de terceros** (OpenCode, Kilo, OpenRouter). Sus cupos se agotan, no siempre están documentados, y los modelos pueden fallar, cambiar o desaparecer sin aviso. Cuando pasa, el lote cambia al siguiente agente de la ficha o queda pausado.
+- **Esos modelos pueden registrar lo que reciben.** Úsalo solo con código sin claves ni datos personales.
+- Cada servicio tiene sus propias condiciones de uso; revísalas. No está pensado para saltarse límites con varias cuentas.
+- Solo sirve para proyectos en Python con pytest.
+- Las fichas de `ejemplos/pi/` apuntan a repositorios privados del autor: cópialas y cambia `[proyecto]`.
+
 ## Cuándo usarlo
 
 El capataz gasta una cuota de Claude casi fija en planificar (entre 89 000 y 129 000 tokens ponderados en tres lotes medidos), así que solo ahorra si programar el encargo cuesta bastante más que describirlo.
@@ -62,8 +71,6 @@ Después, los comandos de siempre con su ficha: `lider pedido` y `lider cierre` 
 sudo -iu capataz sh -c 'FICHA=ejemplos/pi/ficha-tokenscope.toml SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh ~/pizarra-tokenscope-L-001 L-001'
 ```
 
-Solo sirve para proyectos en Python con pytest.
-
 ## Pizarras que otro programa puede mirar
 
 La pizarra dice en cada momento quién tiene la posta. Para que un monitor la lea en vivo sin tocar nada más, se guarda en `/srv/pizarras`:
@@ -77,7 +84,7 @@ El alta crea el usuario `monitor`, que solo puede leer esa carpeta. Las pizarras
 
 Cada lanzamiento deja además `equipo-<proyecto>.json` junto a la pizarra, con los agentes de la ficha y su orden, para el monitor. Tras cambiar la ficha se puede actualizar sin lanzar: `python3 -m capataz equipo --ficha ejemplos/pi/ficha-monitor.toml --destino /srv/pizarras`.
 
-Para dejar el monitor ([capataz-monitor](https://github.com/ckomiya/capataz-monitor)) corriendo como servicio, o actualizarlo: `sudo sh /home/capataz/capataz/scripts/pi/alta_monitor_servicio.sh`. Escucha solo en 127.0.0.1; al terminar imprime la orden de `tailscale serve` para verlo desde otro equipo de tu red Tailscale.
+Para dejar el monitor (`capataz-monitor`, un repositorio aparte que hoy es privado) corriendo como servicio, o actualizarlo: `sudo sh /home/capataz/capataz/scripts/pi/alta_monitor_servicio.sh`. Escucha solo en 127.0.0.1; al terminar imprime la orden de `tailscale serve` para verlo desde otro equipo de tu red Tailscale.
 
 | En la pizarra | Qué significa |
 | --- | --- |
@@ -99,7 +106,7 @@ La baja no toca `capataz`, las pizarras, las llaves de GitHub ni Telegram, y no 
 
 **Modelo nuevo.** Añadir su `[[modelo]]` en `ejemplos/pi/ficha.toml` (aprobado, rol, grupo de cupo) y su nombre en `scripts/pi/lanzar.sh`; después `capataz comprobar`.
 
-**Un segundo agente** (otra máquina u otro worker en paralelo) todavía no se puede: el director corre un solo worker y un revisor. Requiere código.
+**Varios agentes.** La ficha admite respaldos en otra máquina u otra herramienta (ver [puente](#respaldo-en-otra-máquina-puente)). Trabajar en paralelo todavía no se puede: el director usa un worker y un revisor a la vez.
 
 ## Uso
 
@@ -183,7 +190,7 @@ python -m pytest -q
 
 ### Respaldo en otra máquina (puente)
 
-Si el OpenCode principal no responde o se queda sin cupo, el capataz sigue con el siguiente de la ficha: el orden de los `[[agente]]` es el orden de preferencia, para worker y para revisor. La tarea empieza de cero en la otra máquina, no cuenta como fallo, y llega un aviso por Telegram. Lo mismo si el worker o el revisor devuelven un error: sigue el siguiente. Cada vez que el lote se vuelve a correr se prueba otra vez desde el principal. Hoy ninguna ficha trae agentes en la laptop: se añaden como `[[agente]]` con `maquina = "laptop"`, `api` `http://127.0.0.1:4098` (worker, con `api_archivos` `http://127.0.0.1:4100`) o `:4099` (revisor) y `clave_api_archivo = "~/.config/capataz/puente_clave"`. En `ficha-monitor.toml` el worker va Pi (subq, deepseek), Kilo y el revisor Kilo, Pi (subq, deepseek), OpenRouter (Particle-1). Para cambiar de modelo sin cambiar de máquina se repite el agente con otro `modelo` y la misma `api`.
+Si el OpenCode principal no responde o se queda sin cupo, el capataz sigue con el siguiente de la ficha: el orden de los `[[agente]]` es el orden de preferencia, para worker y para revisor. La tarea empieza de cero en la otra máquina, no cuenta como fallo, y llega un aviso por Telegram. Lo mismo si el worker o el revisor devuelven un error: sigue el siguiente. Cada vez que el lote se vuelve a correr se prueba otra vez desde el principal. La ficha de uso diario no trae agentes en la laptop: se añaden como `[[agente]]` con `maquina = "laptop"`, `api` `http://127.0.0.1:4098` (worker, con `api_archivos` `http://127.0.0.1:4100`) o `:4099` (revisor) y `clave_api_archivo = "~/.config/capataz/puente_clave"`. En `ficha-monitor.toml` el worker va Pi (subq, deepseek), Kilo y el revisor Kilo, Pi (subq, deepseek), OpenRouter (Particle-1). Para cambiar de modelo sin cambiar de máquina se repite el agente con otro `modelo` y la misma `api`.
 
 Cada `[[agente]]` puede llevar un `alias = "MORBIUS"` opcional: sale en los avisos y en el monitor.
 
@@ -281,3 +288,7 @@ Se usa en la laptop, con `gastos-exp` en `main` actualizado y este repositorio c
 6. En la Pi: `sudo -iu capataz sh -c 'SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh ~/pizarra-L-001 L-001'`.
 
 Si quedan tareas escaladas o bloqueadas, `python -m capataz lider cierre --proyecto ..\gastos-exp --lote L-001 --salida ..\cierre.md` arma el pedido de la sesión de cierre; después se anota con `--tipo cierre`.
+
+## Licencia
+
+[MIT](LICENSE).
