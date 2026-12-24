@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from capataz import claude_code, puente
+from capataz import claude_code, cli, equipo, puente
 from capataz.carpeta import Transporte
 from capataz.comun import Resultado
 from capataz.ficha import leer_toml, validar_ficha
@@ -200,3 +200,11 @@ def test_el_elegido_corre_con_sus_limites(tmp_path, repo, paquete):
     lote.p.guardar()
     assert lote.correr() == "terminado"
     assert [x.total_s for x in vistos] == [7]
+
+
+def test_el_monitor_recibe_cuales_agentes_son_a_pedido():
+    ficha = Path(__file__).resolve().parents[1] / "ejemplos" / "pi" / "ficha-monitor.toml"
+    workers = equipo.equipo(ficha)["roles"]["worker"]
+    assert [a["nombre"] for a in workers if a.get("a_pedido")] == ["pi-local-worker"]
+    _, agentes = cli._quienes(ficha, ["pi-opencode-worker", "pi-local-worker"], [])
+    assert [a.get("a_pedido", False) for a in agentes if a["rol"] == "worker"] == [False, True]

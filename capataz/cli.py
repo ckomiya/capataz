@@ -456,7 +456,8 @@ def _quienes(ficha: Path, worker, revisor) -> tuple[str | None, list[dict]]:
         x = por_nombre.get(nombre, {})
         agentes.append({"rol": rol, "nombre": nombre, "alias": x.get("alias"), "herramienta": x.get("herramienta"),
                         "version": x.get("version_opencode"), "modelo": x.get("modelo"), "maquina": x.get("maquina"),
-                        "sistema": sistemas.get(x.get("maquina"))})
+                        "sistema": sistemas.get(x.get("maquina")),
+                        **({"a_pedido": True} if x.get("a_pedido") else {})})
     return datos.get("proyecto", {}).get("nombre"), agentes
 
 
