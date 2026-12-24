@@ -1,4 +1,4 @@
-"""Web de configuración: alias, orden y uso de los agentes de cada ficha. Aparte del monitor, que solo lee.
+"""Web de configuración: nombres de los agentes (comunes) y, por proyecto, su orden y uso. Aparte del monitor, que solo lee.
 
 Escucha en 127.0.0.1 (se publica con Tailscale) y pide contraseña. Sin JavaScript: formularios. Solo escribe el
 archivo de ajustes y los `equipo-<proyecto>.json` que mira el monitor. No lanza lotes ni ejecuta nada.
@@ -23,7 +23,8 @@ from .ficha import leer_toml, validar_ficha
 SESION_S = 12 * 3600
 MAX_CUERPO = 100_000
 NOMBRES_USO = {"activo": "Activo", "a_pedido": "A pedido", "apagado": "Apagado"}
-NOMBRES_ROL = {"worker": "worker", "revisor": "revisor"}
+NOMBRES_ROL = {"worker": "Worker", "revisor": "Revisor"}
+TEMAS = {"auto": "Auto", "claro": "Claro", "oscuro": "Oscuro"}
 
 
 # --- contraseña ----------------------------------------------------------------------------------------
@@ -81,16 +82,10 @@ def comprobar(carpeta: Path, nuevos: dict) -> str:
     return ""
 
 
-def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str]) -> dict:
-    """Los ajustes que resultan del formulario de una ficha. ValueError si trae algo que no vale."""
-    nombre = formulario.get("ficha", "")
-    if nombre not in todas:
-        raise ValueError("esa ficha no existe")
+def cambiar_nombres(actuales: dict, todas: dict[str, dict], formulario: dict[str, str]) -> dict:
+    """Los ajustes que resultan de la página de nombres. ValueError si trae algo que no vale."""
     nuevos = {"alias": dict(actuales["alias"]), "fichas": dict(actuales["fichas"])}
-    if "restablecer" in formulario:
-        nuevos["fichas"].pop(nombre, None)
-        return nuevos
-    combinaciones = {ajustes.combinacion(a): a for datos in todas.values() for a in datos["agente"]}
+    combinaciones = _combinaciones(todas)
     for campo, valor in formulario.items():
         if not campo.startswith("alias:"):
             continue
@@ -99,11 +94,23 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str]) 
             raise ValueError("ese agente no existe")
         if valor and not ajustes.ALIAS_VALIDO.fullmatch(valor):
             raise ValueError(f"nombre no válido: «{valor}» (hasta 20 letras, números, espacios o guiones)")
-        previo = actuales["alias"].get(clave) or combinaciones[clave].get("alias") or ""
+        previo = actuales["alias"].get(clave) or combinaciones[clave][0].get("alias") or ""
         if not valor:
             nuevos["alias"].pop(clave, None)
         elif valor != previo:
             nuevos["alias"][clave] = valor
+    return nuevos
+
+
+def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str]) -> dict:
+    """Los ajustes que resultan del formulario de un proyecto (orden y uso). ValueError si algo no vale."""
+    nombre = formulario.get("ficha", "")
+    if nombre not in todas:
+        raise ValueError("esa ficha no existe")
+    nuevos = {"alias": dict(actuales["alias"]), "fichas": dict(actuales["fichas"])}
+    if "restablecer" in formulario:
+        nuevos["fichas"].pop(nombre, None)
+        return nuevos
     vista = ajustes.aplicar(todas[nombre], nombre, actuales)["agente"]
     orden, usos = [a["nombre"] for a in vista], dict((actuales["fichas"].get(nombre) or {}).get("uso") or {})
     for a in vista:
@@ -132,6 +139,15 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str]) 
     return nuevos
 
 
+def _combinaciones(todas: dict[str, dict]) -> dict[str, list[dict]]:
+    """{máquina|rol|programa: los agentes de cualquier ficha que la comparten}, con el proyecto de cada uno."""
+    res: dict = {}
+    for datos in todas.values():
+        for a in datos["agente"]:
+            res.setdefault(ajustes.combinacion(a), []).append({**a, "proyecto": datos["proyecto"].get("nombre")})
+    return res
+
+
 def _uso(agente: dict) -> str:
     if agente.get("estado") != "activo":
         return "apagado"
@@ -149,76 +165,137 @@ def _filas(agentes: list[dict]) -> list[list[dict]]:
 
 
 # --- página --------------------------------------------------------------------------------------------
-ESTILO = """body{font-family:system-ui,sans-serif;margin:0 auto;max-width:52rem;padding:1rem;color:#1d1d1f;background:#fff}
-h1{font-size:1.3rem}h2{font-size:1.05rem;margin-top:1.6rem}a{color:#1558b0}nav a{margin-right:1rem;display:inline-block}
-.agente{border:1px solid #ccc;border-radius:.5rem;padding:.6rem;margin:.4rem 0;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
-.agente b{min-width:7rem}.suave{color:#666;font-size:.9rem}input,select,button{font:inherit;padding:.35rem .5rem}
-.aviso{border:1px solid #b35c00;border-radius:.5rem;padding:.6rem}
-@media(prefers-color-scheme:dark){body{color:#eee;background:#17171a}a{color:#8ab4f8}.agente{border-color:#444}.suave{color:#aaa}}"""
+_CLARO = "--fondo:#f5f5f7;--caja:#fff;--texto:#1d1d1f;--suave:#63636b;--borde:#d9d9de;--azul:#1a62c5;--azul-suave:#e8f0fc;--verde:#1d7a44;--verde-suave:#e6f4ec;--sobre:#fff;color-scheme:light"
+_OSCURO = "--fondo:#141417;--caja:#1f1f24;--texto:#ececf0;--suave:#a2a2ad;--borde:#35353d;--azul:#86aef5;--azul-suave:#22304a;--verde:#7fd0a0;--verde-suave:#1f3529;--sobre:#111;color-scheme:dark"
+ESTILO = (f":root{{{_CLARO}}}@media(prefers-color-scheme:dark){{:root{{{_OSCURO}}}}}"
+          f":root[data-tema=claro]{{{_CLARO}}}:root[data-tema=oscuro]{{{_OSCURO}}}" + """
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0 auto;max-width:46rem;padding:1rem;color:var(--texto);background:var(--fondo);line-height:1.4}
+a{color:var(--azul);text-decoration:none}header{display:flex;flex-wrap:wrap;gap:.6rem;justify-content:space-between;align-items:center}
+h1{font-size:1.25rem;margin:0}h2{font-size:.8rem;margin:1.5rem 0 .5rem;text-transform:uppercase;letter-spacing:.06em;color:var(--suave)}
+.temas{display:flex;border:1px solid var(--borde);border-radius:999px;overflow:hidden;background:var(--caja);font-size:.85rem}
+.temas a{padding:.35rem .75rem;color:var(--suave)}.temas a[aria-current]{background:var(--azul);color:var(--sobre)}
+nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0 .5rem}nav a{border:1px solid var(--borde);background:var(--caja);border-radius:999px;padding:.45rem .9rem}
+nav a[aria-current]{background:var(--azul);border-color:var(--azul);color:var(--sobre);font-weight:600}
+.agente,.nombre,.entrada{background:var(--caja);border:1px solid var(--borde);border-radius:.8rem;padding:.7rem;margin:.5rem 0}
+.agente{display:grid;grid-template-columns:auto 1fr auto;gap:.8rem;align-items:center}
+.agente.principal{border-color:var(--azul);background:var(--azul-suave)}.agente.principal-revisor{border-color:var(--verde);background:var(--verde-suave)}
+.agente.apagado>div:nth-child(2){opacity:.55}.datos{min-width:0;overflow-wrap:anywhere}
+.orden{display:flex;flex-direction:column;border:1px solid var(--borde);border-radius:.6rem;overflow:hidden;background:var(--caja)}
+.orden button{border:0;border-radius:0;width:2.6rem;height:2.2rem;padding:0;background:transparent;color:var(--azul);display:grid;place-items:center}
+.orden button+button{border-top:1px solid var(--borde)}.orden button:disabled{color:var(--borde);cursor:default}
+.orden svg{width:1.1rem;height:1.1rem;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.marca{display:inline-block;border:1px solid var(--borde);border-radius:999px;padding:0 .55rem;font-size:.75rem;margin-left:.4rem;background:var(--caja)}
+.suave{color:var(--suave);font-size:.85rem}input,select,button{font:inherit;color:var(--texto);background:var(--caja);border:1px solid var(--borde);border-radius:.6rem;padding:.45rem .7rem;max-width:100%}
+button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--azul);outline-offset:2px}
+.primario{background:var(--azul);border-color:var(--azul);color:var(--sobre);font-weight:600}.acciones{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.2rem}
+.nombre{display:grid;grid-template-columns:1fr minmax(8rem,14rem);gap:.6rem;align-items:center}.nombre input{width:100%}
+.aviso{border:1px solid #c77700;border-radius:.8rem;padding:.7rem}
+@media(max-width:30rem){.agente{grid-template-columns:auto 1fr}.agente select{grid-column:2;justify-self:start}}""")
+
+_FLECHA = "<svg viewBox='0 0 24 24' aria-hidden=true><path d='{}'/></svg>"
+SUBIR, BAJAR = _FLECHA.format("M5 15l7-7 7 7"), _FLECHA.format("M5 9l7 7 7-7")
 
 
-def _documento(cuerpo: str) -> bytes:
-    return ("<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-            f"<title>Configuración del capataz</title><style>{ESTILO}</style><h1>Configuración del capataz</h1>{cuerpo}"
-            ).encode("utf-8")
+def _documento(cuerpo: str, tema: str = "auto", vuelta: str = "") -> bytes:
+    selector = "".join(f"<a href='/tema?t={t}&amp;v={quote(vuelta)}'{' aria-current=true' if t == tema else ''}>{n}</a>"
+                       for t, n in TEMAS.items())
+    return (f"<!doctype html><html lang=es data-tema={tema if tema in TEMAS else 'auto'}><meta charset=utf-8>"
+            "<meta name=viewport content='width=device-width,initial-scale=1'><title>Configuración del capataz</title>"
+            f"<style>{ESTILO}</style><header><h1>Configuración del capataz</h1><div class=temas aria-label=Tema>{selector}"
+            f"</div></header>{cuerpo}").encode("utf-8")
 
 
-def pagina_entrada(aviso: str = "") -> bytes:
-    return _documento((f"<p class=aviso>{escape(aviso)}</p>" if aviso else "")
-                      + "<form method=post action=/entrar><label>Contraseña <input type=password name=clave required "
-                        "autocomplete=current-password></label> <button>Entrar</button></form>")
+def _aviso(texto: str) -> str:
+    return f"<p class=aviso>{escape(texto)}</p>" if texto else ""
 
 
-def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, aviso: str = "") -> bytes:
+def pagina_entrada(aviso: str = "", tema: str = "auto") -> bytes:
+    return _documento(_aviso(aviso) + "<form method=post action=/entrar class=entrada><label>Contraseña "
+                      "<input type=password name=clave required autocomplete=current-password></label> "
+                      "<button class=primario>Entrar</button></form>", tema)
+
+
+def _menu(todas: dict[str, dict], actual: str) -> str:
+    enlaces = [(n, f"/?ficha={quote(n)}", str(d["proyecto"].get("nombre"))) for n, d in todas.items()]
+    enlaces.append(("nombres", "/nombres", "Nombres"))
+    return "<nav>" + "".join(f"<a href='{url}'{' aria-current=page' if n == actual else ''}>{escape(texto)}</a>"
+                             for n, url, texto in enlaces) + "</nav>"
+
+
+def _salir(token: str) -> str:
+    return (f"<form method=post action=/salir class=acciones><input type=hidden name=token value='{token}'>"
+            "<button>Salir</button></form>")
+
+
+def pagina_nombres(todas: dict[str, dict], actuales: dict, token: str, aviso: str = "", tema: str = "auto") -> bytes:
+    partes = [_aviso(aviso), _menu(todas, "nombres"),
+              "<p class=suave>Un nombre por máquina, rol y programa. Vale en todos los proyectos. "
+              "Vacío: vuelve al original.</p>",
+              f"<form method=post action=/nombres><input type=hidden name=token value='{token}'>"]
+    maquina = None
+    combinaciones = _combinaciones(todas)
+    for clave in sorted(combinaciones, key=lambda c: (str(combinaciones[c][0].get("maquina")), c.split("|")[1] != "worker", c)):
+        agentes = combinaciones[clave]
+        a = agentes[0]
+        if a.get("maquina") != maquina:
+            maquina = a.get("maquina")
+            partes.append(f"<h2>{escape(str(maquina))}</h2>")
+        roles = ", ".join(NOMBRES_ROL.get(r, r) for r in a.get("roles", []))
+        usan = ", ".join(sorted({str(x["proyecto"]) for x in agentes}))
+        valor = actuales["alias"].get(clave) or a.get("alias") or ""
+        partes.append(f"<label class=nombre><span><b>{escape(roles)}</b> con {escape(str(a.get('herramienta')))}<br>"
+                      f"<span class=suave>{escape(usan)}</span></span>"
+                      f"<input name='alias:{escape(clave)}' value='{escape(str(valor))}' maxlength=20></label>")
+    partes.append("<p class=acciones><button class=primario>Guardar nombres</button></p></form>" + _salir(token))
+    return _documento("".join(partes), tema, "/nombres")
+
+
+def _modelo_corto(modelo: str) -> str:
+    return modelo.split("/")[-1].removesuffix("-free").removesuffix(":free")
+
+
+def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, aviso: str = "",
+           tema: str = "auto") -> bytes:
     if nombre not in todas:
         nombre = next(iter(todas), "")
-    partes = [f"<p class=aviso>{escape(aviso)}</p>" if aviso else ""]
     if not nombre:
-        return _documento("".join(partes) + "<p>No hay fichas.</p>")
-    partes.append("<nav>" + "".join(
-        f"<a href='/?ficha={quote(n)}'{' aria-current=page' if n == nombre else ''}>"
-        f"{'▸ ' if n == nombre else ''}{escape(str(d['proyecto'].get('nombre')))}</a>" for n, d in todas.items()) + "</nav>")
-    vista = ajustes.aplicar(todas[nombre], nombre, actuales)["agente"]
-    partes.append(f"<form method=post action=/guardar><input type=hidden name=token value='{token}'>"
-                  f"<input type=hidden name=ficha value='{escape(nombre)}'>"
-                  "<button hidden>Guardar</button><h2>Nombres</h2><p class=suave>Valen en todos los proyectos. "
-                  "Vacío: vuelve al nombre de la ficha.</p>")
-    vistas = set()
-    for a in vista:
-        clave = ajustes.combinacion(a)
-        if clave in vistas:
-            continue
-        vistas.add(clave)
-        roles = ", ".join(a.get("roles", []))
-        partes.append(f"<div class=agente><b>{escape(roles)} · {escape(str(a.get('maquina')))}</b>"
-                      f"<span class=suave>{escape(str(a.get('herramienta')))}</span>"
-                      f"<input name='alias:{escape(clave)}' value='{escape(str(a.get('alias') or ''))}' maxlength=20></div>")
-    for fila in _filas(vista):
+        return _documento(_aviso(aviso) + "<p>No hay fichas.</p>", tema)
+    partes = [_aviso(aviso), _menu(todas, nombre),
+              f"<form method=post action=/guardar><input type=hidden name=token value='{token}'>"
+              f"<input type=hidden name=ficha value='{escape(nombre)}'><button hidden>Guardar</button>"]
+    for fila in _filas(ajustes.aplicar(todas[nombre], nombre, actuales)["agente"]):
         rol = fila[0]["roles"][0]
-        partes.append(f"<h2>{escape(rol)} · {escape(str(fila[0].get('maquina')))}</h2>")
+        partes.append(f"<h2>{NOMBRES_ROL[rol]} · {escape(str(fila[0].get('maquina')))}</h2>")
         puesto = 0
-        for a in fila:
+        for i, a in enumerate(fila):
             uso, ident = _uso(a), escape(a["nombre"])
+            clase, etiqueta = "agente", NOMBRES_USO[uso]
             if uso == "activo":
                 etiqueta = "Principal" if puesto == 0 else f"Respaldo {puesto}"
+                if puesto == 0:
+                    clase += " principal-revisor" if rol == "revisor" else " principal"
                 puesto += 1
-            else:
-                etiqueta = NOMBRES_USO[uso]
+            elif uso == "apagado":
+                clase += " apagado"
             opciones = [u for u in ajustes.USOS if not (u == "a_pedido" and a.get("roles") != ["worker"])
                         and not (u == "activo" and a.get("herramienta") == "claude")]
+            flechas = "".join(
+                f"<button name=mover value='{ident}:{paso}' aria-label='{texto} {ident}' title='{texto}'"
+                f"{' disabled' if tope else ''}>{dibujo}</button>"
+                for paso, texto, dibujo, tope in (("-1", "Subir", SUBIR, i == 0), ("1", "Bajar", BAJAR, i == len(fila) - 1)))
             partes.append(
-                f"<div class=agente><button name=mover value='{ident}:-1' aria-label='Subir {ident}'>↑</button>"
-                f"<button name=mover value='{ident}:1' aria-label='Bajar {ident}'>↓</button>"
-                f"<b>{escape(str(a.get('alias') or a['nombre']))}</b><span>{escape(str(a.get('modelo') or 'sin datos'))}"
-                f"</span><span class=suave>{etiqueta} · {ident}</span><select name='uso:{ident}'>"
+                f"<div class='{clase}'><div class=orden>{flechas}</div><div class=datos>"
+                f"<b>{escape(str(a.get('alias') or a['nombre']))}</b><span class=marca>{etiqueta}</span><br>"
+                f"{escape(_modelo_corto(str(a.get('modelo') or 'sin datos')))}<br>"
+                f"<span class=suave>{escape(str(a.get('herramienta')))} · {ident}</span></div>"
+                f"<select name='uso:{ident}' aria-label='Uso de {ident}'>"
                 + "".join(f"<option value={u}{' selected' if u == uso else ''}>{NOMBRES_USO[u]}</option>" for u in opciones)
                 + "</select></div>")
-    partes.append("<p><button>Guardar</button> <button name=restablecer value=1>Volver a la ficha original</button></p>"
+    partes.append("<p class=acciones><button class=primario>Guardar</button> "
+                  "<button name=restablecer value=1>Volver a la ficha original</button></p>"
                   "<p class=suave>Los cambios valen desde el siguiente lote que lances. «Volver a la ficha original» "
-                  "deshace el orden y el uso de este proyecto, no los nombres.</p></form>"
-                  f"<form method=post action=/salir><input type=hidden name=token value='{token}'>"
-                  "<button>Salir</button></form>")
-    return _documento("".join(partes))
+                  "deshace el orden y el uso de este proyecto, no los nombres.</p></form>" + _salir(token))
+    return _documento("".join(partes), tema, f"/?ficha={quote(nombre)}")
 
 
 # --- servidor ------------------------------------------------------------------------------------------
@@ -267,32 +344,49 @@ class _Peticion(BaseHTTPRequestHandler):
         nombre = host.rsplit(":", 1)[0] if host.rsplit(":", 1)[-1].isdigit() else host
         return nombre in self.server.permitidos
 
+    def _galleta(self, nombre: str) -> str:
+        try:
+            galleta = SimpleCookie(self.headers.get("Cookie", "")).get(nombre)
+        except CookieError:
+            return ""
+        return galleta.value if galleta else ""
+
+    def _tema(self) -> str:
+        tema = self._galleta("tema")
+        return tema if tema in TEMAS else "auto"
+
     def _sesion(self) -> tuple[str, str] | None:
         """(cookie, token) de una sesión vigente."""
-        try:
-            galleta = SimpleCookie(self.headers.get("Cookie", "")).get("sesion")
-        except CookieError:
-            return None
-        if galleta is None:
-            return None
-        vence, token = self.server.sesiones.get(galleta.value, (0, ""))
-        return (galleta.value, token) if vence > time.time() else None
+        cookie = self._galleta("sesion")
+        vence, token = self.server.sesiones.get(cookie, (0, ""))
+        return (cookie, token) if vence > time.time() else None
 
     def do_GET(self):
         if not self._host_valido():
             return self._enviar(403, b"Prohibido")
         url = urlsplit(self.path)
-        if url.path != "/":
-            return self._enviar(404, b"No encontrado")
-        sesion = self._sesion()
-        if not sesion:
-            return self._enviar(200, pagina_entrada())
         consulta = parse_qs(url.query)
+        if url.path == "/tema":
+            tema = consulta.get("t", ["auto"])[0]
+            vuelta = consulta.get("v", [""])[0]
+            if not (vuelta == "/nombres" or vuelta.startswith("/?ficha=")) or not vuelta.isprintable():
+                vuelta = "/"
+            return self._enviar(303, cabeceras={"Location": quote(vuelta, safe="/?=%.-_"), "Set-Cookie":
+                                f"tema={tema if tema in TEMAS else 'auto'}; SameSite=Lax; Path=/; Max-Age=31536000"})
+        if url.path not in ("/", "/nombres"):
+            return self._enviar(404, b"No encontrado")
+        sesion, tema = self._sesion(), self._tema()
+        if not sesion:
+            return self._enviar(200, pagina_entrada(tema=tema))
         aviso = "Guardado. Vale desde el siguiente lote." if consulta.get("ok") else ""
         try:
-            cuerpo = pagina(fichas(self.server.fichas), ajustes.leer(), consulta.get("ficha", [""])[0], sesion[1], aviso)
+            todas, actuales = fichas(self.server.fichas), ajustes.leer()
+            if url.path == "/nombres":
+                cuerpo = pagina_nombres(todas, actuales, sesion[1], aviso, tema)
+            else:
+                cuerpo = pagina(todas, actuales, consulta.get("ficha", [""])[0], sesion[1], aviso, tema)
         except (OSError, ValueError) as e:
-            return self._enviar(500, _documento(f"<p class=aviso>{escape(str(e))}</p>"))
+            return self._enviar(500, _documento(_aviso(str(e)), tema))
         self._enviar(200, cuerpo)
 
     def do_POST(self):
@@ -310,11 +404,11 @@ class _Peticion(BaseHTTPRequestHandler):
             return self._entrar(formulario.get("clave", ""))
         sesion = self._sesion()
         if not sesion or not hmac.compare_digest(formulario.get("token", "").encode(), sesion[1].encode()):
-            return self._enviar(403, pagina_entrada("Tu sesión venció. Vuelve a entrar."))
+            return self._enviar(403, pagina_entrada("Tu sesión venció. Vuelve a entrar.", self._tema()))
         if self.path == "/salir":
             self.server.sesiones.pop(sesion[0], None)
             return self._enviar(303, cabeceras={"Location": "/"})
-        if self.path != "/guardar":
+        if self.path not in ("/guardar", "/nombres"):
             return self._enviar(404, b"No encontrado")
         self._guardar(formulario, sesion[1])
 
@@ -322,29 +416,36 @@ class _Peticion(BaseHTTPRequestHandler):
         with self.server.cerrojo:  # de a un intento: frena a quien prueba contraseñas
             if not clave_correcta(clave, self.server.clave):
                 self.server.dormir(2)
-                return self._enviar(403, pagina_entrada("Contraseña incorrecta."))
+                return self._enviar(403, pagina_entrada("Contraseña incorrecta.", self._tema()))
         cookie = secrets.token_urlsafe(32)
         self.server.sesiones[cookie] = (time.time() + SESION_S, secrets.token_urlsafe(32))
         self._enviar(303, cabeceras={"Location": "/", "Set-Cookie":
                                      f"sesion={cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESION_S}"})
 
     def _guardar(self, formulario: dict, token: str):
-        nombre, todas = formulario.get("ficha", ""), {}
+        de_nombres = self.path == "/nombres"
+        nombre, todas, tema = formulario.get("ficha", ""), {}, self._tema()
+
+        def mostrar(actuales: dict, aviso: str) -> bytes:
+            if de_nombres:
+                return pagina_nombres(todas, actuales, token, aviso, tema)
+            return pagina(todas, actuales, nombre, token, aviso, tema)
+
         with self.server.cerrojo:
             try:
                 todas, actuales = fichas(self.server.fichas), ajustes.leer()
-                nuevos = cambiar(actuales, todas, formulario)
+                nuevos = (cambiar_nombres if de_nombres else cambiar)(actuales, todas, formulario)
                 problema = comprobar(self.server.fichas, nuevos)
                 if problema:
                     raise ValueError(problema)
                 ajustes.guardar(nuevos)
             except (OSError, ValueError) as e:
                 try:
-                    cuerpo = pagina(todas, ajustes.leer(), nombre, token, f"No se guardó: {e}")
+                    cuerpo = mostrar(ajustes.leer(), f"No se guardó: {e}")
                 except (OSError, ValueError):
-                    cuerpo = _documento(f"<p class=aviso>No se guardó: {escape(str(e))}</p>")
+                    cuerpo = _documento(_aviso(f"No se guardó: {e}"), tema)
                 return self._enviar(400, cuerpo)
             aviso = self.server.actualizar_equipos()
         if aviso:
-            return self._enviar(200, pagina(todas, nuevos, nombre, token, "Guardado." + aviso))
-        self._enviar(303, cabeceras={"Location": f"/?ficha={quote(nombre)}&ok=1"})
+            return self._enviar(200, mostrar(nuevos, "Guardado." + aviso))
+        self._enviar(303, cabeceras={"Location": "/nombres?ok=1" if de_nombres else f"/?ficha={quote(nombre)}&ok=1"})

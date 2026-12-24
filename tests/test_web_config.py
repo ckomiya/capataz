@@ -28,6 +28,13 @@ def cambio(**campos):
     return nuevos
 
 
+def nombres(**campos):
+    nuevos = web_config.cambiar_nombres(ajustes.leer(), web_config.fichas(PI), campos)
+    assert web_config.comprobar(PI, nuevos) == ""
+    ajustes.guardar(nuevos)
+    return nuevos
+
+
 def test_sin_ajustes_la_ficha_sale_igual():
     assert [a["nombre"] for a in workers()] == [PRINCIPAL, RESPALDO, LOCAL]
     assert ajustes.leer() == {"alias": {}, "fichas": {}}
@@ -47,24 +54,25 @@ def test_apagar_y_poner_a_pedido():
 
 
 def test_un_alias_vale_para_la_combinacion_en_todos_los_proyectos():
-    cambio(**{"alias:pi|revisor|opencode": "LINCE"})
+    nombres(**{"alias:pi|revisor|opencode": "LINCE"})
     for nombre in ("ficha.toml", FICHA, "ficha-prueba-laptop.toml"):
         alias = {a.get("alias") for a in leer_toml(PI / nombre, Resultado())["agente"]
                  if a["maquina"] == "pi" and a["roles"] == ["revisor"] and a["herramienta"] == "opencode"}
         assert alias <= {"LINCE"}, nombre
     assert equipo.equipo(PI / FICHA)["roles"]["revisor"][0]["alias"] == "LINCE"
-    cambio(**{"alias:pi|revisor|opencode": ""})
+    nombres(**{"alias:pi|revisor|opencode": ""})
     assert ajustes.leer()["alias"] == {}
 
 
 def test_guardar_sin_cambiar_nada_no_crea_ajustes():
     formulario = {f"uso:{a['nombre']}": web_config._uso(a) for a in web_config.fichas(PI)[FICHA]["agente"]}
-    formulario["alias:pi|worker|opencode"] = "MORBIUS"
+    assert nombres(**{"alias:pi|worker|opencode": "MORBIUS"}) == {"alias": {}, "fichas": {}}
     assert cambio(**formulario) == {"alias": {}, "fichas": {}}
 
 
 def test_volver_a_la_ficha_quita_orden_y_uso_pero_no_nombres():
-    cambio(mover=f"{RESPALDO}:-1", **{"alias:pi|worker|opencode": "LINCE"})
+    cambio(mover=f"{RESPALDO}:-1")
+    nombres(**{"alias:pi|worker|opencode": "LINCE"})
     cambio(restablecer="1")
     assert [a["nombre"] for a in workers()] == [PRINCIPAL, RESPALDO, LOCAL]
     assert ajustes.leer()["alias"] == {"pi|worker|opencode": "LINCE"}
@@ -76,11 +84,16 @@ def test_no_deja_un_rol_sin_principal():
     assert "sin principal" in web_config.comprobar(PI, nuevos)
 
 
-@pytest.mark.parametrize("campos", [{"alias:pi|worker|opencode": "<b>"}, {f"uso:{PRINCIPAL}": "borrar"},
-                                    {"alias:otra|cosa|x": "A"}, {"mover": "nadie:1"}, {"ficha": "../x.toml"}])
+@pytest.mark.parametrize("campos", [{f"uso:{PRINCIPAL}": "borrar"}, {"mover": "nadie:1"}, {"ficha": "../x.toml"}])
 def test_rechaza_lo_que_no_vale(campos):
     with pytest.raises(ValueError):
         web_config.cambiar(ajustes.leer(), web_config.fichas(PI), {"ficha": FICHA, **campos})
+
+
+@pytest.mark.parametrize("campos", [{"alias:pi|worker|opencode": "<b>"}, {"alias:otra|cosa|x": "A"}])
+def test_rechaza_un_nombre_que_no_vale(campos):
+    with pytest.raises(ValueError):
+        web_config.cambiar_nombres(ajustes.leer(), web_config.fichas(PI), campos)
 
 
 def test_un_archivo_de_ajustes_roto_no_se_ignora(sin_ajustes):
@@ -165,3 +178,19 @@ def test_la_orden_web_pide_la_contrasena(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path))
     assert cli.main(["web"]) == 5
     assert "web-clave" in capsys.readouterr().out
+
+
+def test_la_pagina_de_nombres_es_comun_a_todos_los_proyectos(web):
+    t = token(web)
+    codigo, html = web("/nombres")
+    assert codigo == 200 and "QUIRÓN" in html and "MORBIUS" in html and "CÓNDOR" in html
+    assert "name='alias:" not in web(f"/?ficha={FICHA}")[1]
+    assert web("/nombres", {"token": t, "alias:pi|worker|opencode": "LINCE"})[0] == 303
+    assert "LINCE" in web(f"/?ficha={FICHA}")[1]
+
+
+def test_el_tema_se_recuerda_y_no_redirige_fuera(web):
+    assert web("/tema?t=oscuro&v=%2Fnombres")[0] == 303
+    assert "data-tema=oscuro" in web("/")[1]
+    assert web("/tema?t=raro&v=https%3A%2F%2Fejemplo.invalid")[0] == 303
+    assert "data-tema=auto" in web("/")[1]
