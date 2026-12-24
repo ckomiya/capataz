@@ -27,24 +27,11 @@ disponibilidad = "cuando el puente está abierto"
 
 # El orden de los agentes es el orden de preferencia de cada rol: si uno se queda sin cupo, mudo o sin respuesta,
 # sigue el siguiente. Dos entradas con la misma «api» son el mismo servidor con otro modelo.
-# Worker: Pi (subq, deepseek). Revisor: OpenRouter (particle-1), Pi (deepseek, subq). Los dos de Kilo quedan retirados.
+# Worker: Pi (deepseek, subq). Revisor: OpenRouter (particle-1), Pi (deepseek, subq). Los dos de Kilo quedan retirados.
 # La laptop no tiene agentes: para volver a
 # prestarla, añadir sus [[agente]] al final de cada rol (README, «Respaldo en otra máquina»). Kilo corre en la Pi
 # (scripts/pi/alta_kilo.sh) y sus modelos gratuitos pueden registrar lo que reciben: solo para proyectos sin claves
 # ni datos personales.
-
-[[agente]]
-nombre = "pi-opencode-worker"
-alias = "MORBIUS"
-maquina = "pi"
-herramienta = "opencode"
-roles = ["worker"]
-estado = "activo"
-api = "http://127.0.0.1:4096"
-clave_api_archivo = "~/.config/capataz/opencode_clave_worker"   # clave propia: el worker no debe conocer la del revisor
-carpeta_trabajo = "/srv/trabajo-worker"
-version_opencode = "1.19.6"
-modelo = "opencode/subq-savant-1.4-free"
 
 [[agente]]
 nombre = "pi-opencode-worker-deepseek"
@@ -58,6 +45,19 @@ clave_api_archivo = "~/.config/capataz/opencode_clave_worker"   # clave propia: 
 carpeta_trabajo = "/srv/trabajo-worker"
 version_opencode = "1.19.6"
 modelo = "opencode/deepseek-v4.1-flash-free"
+
+[[agente]]
+nombre = "pi-opencode-worker"
+alias = "MORBIUS"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4096"
+clave_api_archivo = "~/.config/capataz/opencode_clave_worker"   # clave propia: el worker no debe conocer la del revisor
+carpeta_trabajo = "/srv/trabajo-worker"
+version_opencode = "1.19.6"
+modelo = "opencode/subq-savant-1.4-free"
 
 [[agente]]
 nombre = "pi-kilo-worker"

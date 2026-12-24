@@ -28,20 +28,6 @@ sistema = "windows"
 disponibilidad = "cuando el puente está abierto"
 
 [[agente]]
-nombre = "laptop-opencode-worker"
-alias = "CÓNDOR"
-maquina = "laptop"
-herramienta = "opencode"
-roles = ["worker"]
-estado = "activo"
-api = "http://127.0.0.1:4098"
-api_archivos = "http://127.0.0.1:4100"
-clave_api_archivo = "~/.config/capataz/puente_clave"
-carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
-version_opencode = "1.19.6"
-modelo = "opencode/subq-savant-1.4-free"
-
-[[agente]]
 nombre = "laptop-opencode-worker-deepseek"
 alias = "CÓNDOR"
 maquina = "laptop"
@@ -54,6 +40,20 @@ clave_api_archivo = "~/.config/capataz/puente_clave"
 carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
 version_opencode = "1.19.6"
 modelo = "opencode/deepseek-v4.1-flash-free"
+
+[[agente]]
+nombre = "laptop-opencode-worker"
+alias = "CÓNDOR"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+version_opencode = "1.19.6"
+modelo = "opencode/subq-savant-1.4-free"
 
 [[agente]]
 nombre = "pi-openrouter-revisor"   # el mismo servidor que pi-opencode-revisor, con un modelo de OpenRouter
