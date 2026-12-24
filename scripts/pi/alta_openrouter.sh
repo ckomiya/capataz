@@ -8,7 +8,7 @@
 set -eu
 [ "$(id -u)" = 0 ] || { echo "correr con sudo"; exit 1; }
 [ -f /etc/systemd/system/opencode-revisor.service ] || { echo "falta opencode-revisor (corre instalar.sh)"; exit 1; }
-[ ! -e /home/capataz/trabajo-pendiente.json ] || { echo "hay un lote pendiente o en marcha: espera a que termine"; exit 1; }
+! ls /home/capataz/trabajo-pendiente*.json >/dev/null 2>&1 || { echo "hay un lote pendiente o en marcha: espera a que termine"; exit 1; }
 
 printf 'Pega la clave de OpenRouter (no se verá) y pulsa Enter: '
 trap 'stty echo 2>/dev/null || true' EXIT

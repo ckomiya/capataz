@@ -1,6 +1,6 @@
 # Prueba de la laptop como worker principal. A propósito sin worker en la Pi: si la laptop falla, el lote se pausa en
 # vez de seguir en silencio con otro. Lanzar sin SUBIR=1:
-#   FICHA=ejemplos/pi/ficha-prueba-laptop.toml sh scripts/pi/lanzar.sh /srv/pizarras/prueba-laptop L-003
+#   DEV=laptop FICHA=ejemplos/pi/ficha-prueba-laptop.toml sh scripts/pi/lanzar.sh /srv/pizarras/prueba-laptop L-003
 [proyecto]
 nombre = "prueba-laptop"   # repo gastos-exp; nombre aparte para distinguirlo en el monitor
 etapa = "mvp"                 # mvp | crecimiento | mantenimiento

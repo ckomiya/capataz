@@ -15,6 +15,7 @@ from pathlib import Path
 
 ESPERA_CUPO_S = 6 * 3600                        # F3
 ESPERAS_ARRANQUE = [5, 10, 30] + [60] * 17      # unos 18 minutos sin servidor o sin red
+ESPERA_DEV_S = 300                              # después, con un dev que puede estar apagado
 UNA_CORRIDA_LARGA_S = 600                       # si el lote avanzó este rato, los fallos anteriores no cuentan
 
 
@@ -49,8 +50,11 @@ def leer_trabajo(ruta: Path) -> tuple[list[str], Path]:
         raise ValueError(f"el trabajo pendiente no sirve ({ruta}): {e}") from None
 
 
-def correr(ruta: Path, lanzar, avisar, dormir=time.sleep, reloj=time.monotonic) -> int:
-    """lanzar(args) -> código de salida de `lote`; avisar(args, texto). 0 si quedó resuelto, 1 si se abandonó."""
+def correr(ruta: Path, lanzar, avisar, dormir=time.sleep, reloj=time.monotonic, paciente: bool = False) -> int:
+    """lanzar(args) -> código de salida de `lote`; avisar(args, texto). 0 si quedó resuelto, 1 si se abandonó.
+
+    `paciente` es para un dev que no es la Pi (p. ej. la laptop apagada): el lote lo espera, no se abandona.
+    """
     ruta = Path(ruta)
     try:
         args, pizarra = leer_trabajo(ruta)
@@ -86,6 +90,12 @@ def correr(ruta: Path, lanzar, avisar, dormir=time.sleep, reloj=time.monotonic) 
             print(f"Un servidor no responde: se reintenta en {ESPERAS_ARRANQUE[fallos]} s.", flush=True)
             dormir(ESPERAS_ARRANQUE[fallos])
             fallos += 1
+        elif codigo == 4 and paciente:
+            if fallos == len(ESPERAS_ARRANQUE):
+                avisar(args, "El dev de este lote no responde (¿máquina apagada o puente cerrado?). "
+                             "El lote lo espera: se vuelve a probar cada 5 minutos.")
+                fallos += 1
+            dormir(ESPERA_DEV_S)
         else:
             _apartar(ruta, "fallido")
             avisar(args, "El capataz no pudo correr el lote y lo dejó. Mira en la Pi: journalctl -u capataz-lote")

@@ -125,7 +125,7 @@ def copia_temporal(repo: Path, ref: str):
 
 
 # --- subir a GitHub (paso 6d) ---------------------------------------------------------------------------------
-RAMAS_SUBIBLES = re.compile(r"^(lote-[A-Za-z0-9._-]+|capataz/pizarra)$")
+RAMAS_SUBIBLES = re.compile(r"^(lote-[A-Za-z0-9._-]+|capataz/pizarra(-[a-z0-9]+)?)$")
 ARCHIVOS_PIZARRA = ("estado.json", "registro.jsonl", "plan.md", "informe.md")
 
 

@@ -133,12 +133,22 @@ def _git(proyecto: Path, *args: str) -> str:
     return r.stdout.decode("utf-8", "replace")
 
 
-def _estado(proyecto: Path, pizarra: Path | None) -> dict:
+def _estado(proyecto: Path, pizarra: Path | None, ident: str) -> dict:
     if pizarra:
-        texto = _texto(pizarra / "estado.json")
-    else:
-        _git(proyecto, "fetch", "--quiet", "origin")
-        texto = _git(proyecto, "show", "origin/capataz/pizarra:estado.json")
+        return _json(_texto(pizarra / "estado.json"))
+    _git(proyecto, "fetch", "--quiet", "origin")
+    estado = _json(_git(proyecto, "show", "origin/capataz/pizarra:estado.json"))
+    if estado.get("lote") != ident:  # el lote pudo correr en otro dev, que sube a capataz/pizarra-<dev>
+        ramas = _git(proyecto, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/capataz/")
+        for rama in ramas.split():
+            if rama.startswith("refs/remotes/origin/capataz/pizarra-"):
+                otro = _json(_git(proyecto, "show", f"{rama}:estado.json"))
+                if otro.get("lote") == ident:
+                    return otro
+    return estado
+
+
+def _json(texto: str) -> dict:
     try:
         return json.loads(texto)
     except ValueError:
@@ -149,7 +159,7 @@ def cierre(proyecto: Path, ident: str, pizarra: Path | None = None, principal: s
     """Pedido para la sesión que termina las tareas escaladas (y las que quedaron bloqueadas por ellas)."""
     ident = _id(ident)
     proyecto = proyecto.resolve()
-    estado = _estado(proyecto, pizarra)
+    estado = _estado(proyecto, pizarra, ident)
     if estado.get("lote") != ident:
         raise ErrorLider(f"la pizarra es del lote {estado.get('lote')}, no de {ident}")
     pendientes = [t for t in estado.get("tareas", []) if t.get("estado") != "aprobada"]

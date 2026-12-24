@@ -89,6 +89,29 @@ def test_sin_cupo_y_laptop_apagada_queda_pausado_por_cupo(tmp_path, repo, paquet
     assert not lote.p.estado["tareas"][0]["fallos"]
 
 
+class ConError(Worker):
+    def correr_tarea(self, *a, **k):
+        return ResultadoTarea("error", motivo="el proveedor devolvió un error", sesion="s")
+
+
+def test_si_el_ultimo_respaldo_falla_y_el_principal_no_tiene_cupo_se_pausa_sin_contar_fallo(tmp_path, repo, paquete):
+    lote, _ = montar(tmp_path, repo, paquete, {})
+    lote.agentes["worker"] = [Agente("a", SinCupo(tmp_path / "trabajo"), modelo="opencode/w"),
+                              Agente("b", ConError(tmp_path / "trabajo"), modelo="opencode/w2")]
+    assert lote.correr() == "pausado"
+    pausa = lote.p.estado["pausa"]
+    assert pausa["evento"] == "pausa_por_cupo" and pausa["respaldo_fallo"] is True
+    assert not lote.p.estado["tareas"][0]["fallos"] and not registro(lote, "tarea_escalada")
+
+
+def test_si_todos_fallan_sin_problema_de_cupo_la_tarea_escala_como_antes(tmp_path, repo, paquete):
+    lote, _ = montar(tmp_path, repo, paquete, {})
+    lote.agentes["worker"] = [Agente("a", ConError(tmp_path / "trabajo"), modelo="opencode/w"),
+                              Agente("b", ConError(tmp_path / "trabajo"), modelo="opencode/w2")]
+    assert lote.correr() == "terminado"
+    assert estados(lote)["T1"] == "escalada"
+
+
 def test_el_aviso_dice_cuando_se_renueva_el_cupo(tmp_path, repo, paquete, monkeypatch):
     hora = time.time() + 3600
 

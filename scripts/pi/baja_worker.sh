@@ -7,7 +7,7 @@ set -eu
 [ "${1:-}" = "--confirmar" ] || { echo "esto borra el worker. Para seguir: sudo sh baja_worker.sh --confirmar"; exit 1; }
 CAPATAZ=/home/capataz
 ORIGEN="${OPENCODE_ORIGEN:-/home/${SUDO_USER:-ckomiya}/.opencode/bin/opencode}"
-[ ! -e "$CAPATAZ/trabajo-pendiente.json" ] || { echo "hay un lote pendiente: no se borra nada"; exit 1; }
+! ls "$CAPATAZ"/trabajo-pendiente*.json >/dev/null 2>&1 || { echo "hay un lote pendiente: no se borra nada"; exit 1; }
 if systemctl is-active --quiet capataz-lote; then echo "hay un lote corriendo: no se borra nada"; exit 1; fi
 [ -x "$ORIGEN" ] || { echo "no encuentro OpenCode en $ORIGEN: sin el no se podria rehacer el alta. No se borra nada"; exit 1; }
 

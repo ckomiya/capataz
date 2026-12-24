@@ -106,7 +106,7 @@ La baja no toca `capataz`, las pizarras, las llaves de GitHub ni Telegram, y no 
 
 **Modelo nuevo.** Añadir su `[[modelo]]` en `ejemplos/pi/ficha.toml` (aprobado, rol, grupo de cupo) y su nombre en `scripts/pi/lanzar.sh`; después `capataz comprobar`.
 
-**Varios agentes.** La ficha admite respaldos en otra máquina u otra herramienta (ver [puente](#respaldo-en-otra-máquina-puente)). Trabajar en paralelo todavía no se puede: el director usa un worker y un revisor a la vez.
+**Varios agentes.** La ficha admite respaldos en otra máquina u otra herramienta (ver [puente](#respaldo-en-otra-máquina-puente)). Dentro de un lote trabaja un worker y un revisor a la vez; para avanzar en paralelo se usa [un lote por máquina](#un-lote-por-máquina-varios-devs).
 
 ## Uso
 
@@ -169,6 +169,8 @@ python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
 
 Corre las tareas una a una: carpeta del worker limpia (copia de la versión de partida **sin `.git`**, con archivos 666 y carpetas 777 para que el worker, que es otro usuario, pueda editarlos; la carpeta padre limita quién entra y el servidor del worker corre con `umask 000` para que el capataz pueda borrar lo que él crea), worker, cambios recogidos comparando archivos (nunca se corre git dentro de esa carpeta; enlaces simbólicos, archivos enormes y `opencode.json` se rechazan), commit en una rama temporal, compuerta y revisor. Si aprueba, la rama `lote-<id>` avanza; si no, el worker reintenta con el motivo y al llegar a `fallos_para_escalar` la tarea queda ESCALADA y las que dependen de ella, bloqueadas. Si el revisor se cuelga, se prueba con el siguiente `--modelo-revisor`. Si el worker queda mudo (sin actividad) y hay `--modelo-respaldo` (aprobado para worker en la ficha y de otro grupo de cupo), la tarea vuelve a empezar desde cero con ese modelo sin contar como fallo, y el resto del lote sigue con él; el modelo usado queda anotado por tarea en la pizarra y en el informe. Un límite de cupo pausa el lote (salida 3). Si OpenCode indica cuándo reintentará, el aviso dice a qué hora se renueva el cupo y el lote vuelve entonces, sin esperar las 6 horas. OpenCode no escribe ningún mensaje cuando se acaba el cupo gratuito: reintenta callado, así que el capataz lo lee del estado de la sesión.
 
+Si el último respaldo del worker falla (error o mudo) y otro solo está sin cupo, el lote también se pausa en vez de contar un intento fallido. El mensaje de la pausa trae el botón «Reintentar ahora», que vuelve a empezar por el principal; sirve mientras la pregunta está abierta. Después de tocar «Esperar», para no esperar: `sudo systemctl restart capataz-lote` (o `capataz-lote-dev@laptop`).
+
 Cada paso se anota en `estado.json` y `registro.jsonl` de la pizarra antes de actuar. Si se corta, al relanzar el mismo comando un intento a medias se repite sin contarlo como fallo y una aprobación sin integrar se integra. `informe.md` y `plan.md` salen de esos archivos. Probado en la Pi, incluido un reinicio a mitad de un lote.
 
 ## Ejemplos
@@ -211,6 +213,25 @@ Para prestar la laptop, y mientras dure el lote:
 
 Límites: los datos de OpenCode del puente y su clave quedan en `~/.capataz-puente`. Las condiciones de OpenCode prohíben usar varias **cuentas** para saltarse sus límites; no dicen nada sobre usar el cupo sin cuenta de dos máquinas, así que ese uso queda a tu criterio. Mientras el puente está cerrado, otro programa de la Pi podría escuchar en esos puertos: el código del modelo corre allí como `worker`.
 
+### Un lote por máquina (varios devs)
+
+Cada máquina es un «dev» y lleva su propio lote, del mismo proyecto o de otro. El capataz corre solo en la Pi: reparte, corre las pruebas, manda a revisar y avisa. La Pi además es un dev.
+
+Una sola vez por cada dev que no sea la Pi (aquí `laptop`):
+
+    sudo sh ~capataz/capataz/scripts/pi/alta_dev.sh laptop
+
+Y para lanzar su lote, con el puente abierto en la laptop y una ficha que tenga workers con `maquina = "laptop"`:
+
+    sudo -iu capataz sh -c 'DEV=laptop FICHA=ejemplos/pi/ficha-prueba-laptop.toml sh ~/capataz/scripts/pi/lanzar.sh /srv/pizarras/laptop-L-001 L-001'
+
+- Sin `DEV` es la Pi, como siempre. Con `DEV`, del worker solo se usan los agentes de esa máquina; los revisores son comunes a todos.
+- Un revisor a la vez: el segundo lote espera su turno.
+- Los avisos y preguntas de Telegram empiezan con `[dev · proyecto]`, y cada botón contesta a su propio lote.
+- Si la laptop se apaga, su lote la espera (avisa una vez y reintenta cada 5 minutos) sin frenar al de la Pi.
+- Las pizarras no se comparten. La de la Pi se sube a la rama `capataz/pizarra`; las demás a `capataz/pizarra-<dev>`.
+- Cancelar el lote de un dev: borrar `~capataz/trabajo-pendiente-laptop.json` y luego `sudo systemctl stop capataz-lote-dev@laptop`.
+
 ### Tercer respaldo: Kilo en la Pi
 
 Kilo trae el mismo servidor que OpenCode y modelos gratuitos sin cuenta. Como sus modelos se llaman distinto, cada agente de Kilo declara el suyo en la ficha (`modelo = "kilo/..."`); si queda mudo, se pasa al siguiente agente. Se instala una vez, después de `instalar.sh`:
@@ -250,7 +271,7 @@ Con `[avisos] canal = "telegram"`, `token_archivo` y el chat de Chris (`chat_id 
 - **Orden de seguridad (T6):** la pregunta se anota en `estado.json` antes de enviarse; al tocar un botón se guarda la respuesta, luego se avanza el offset de `getUpdates` y recién entonces se actúa. Al reiniciar, una pregunta sin respuesta se repite con el mismo número.
 - Un fallo de Telegram se anota (`aviso_fallido`) y nunca cambia el resultado del lote. El token se lee del archivo en cada llamada, no se imprime ni se guarda, y los errores no llevan la dirección que lo contiene. `--sin-avisos` apaga todo.
 
-Probar sin gastar cupo: `capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]` manda un mensaje con los tres botones y muestra qué tocaste. Si Telegram no está disponible mientras un lote espera, `capataz responder --pizarra P --pregunta N --respuesta esperar|otro_modelo|parar` deja la respuesta en `respuestas.jsonl` y el lote la lee.
+Probar sin gastar cupo: `capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]` manda un mensaje con los tres botones y muestra qué tocaste. Si Telegram no está disponible mientras un lote espera, `capataz responder --pizarra P --pregunta N --respuesta esperar|reintentar|otro_modelo|parar` deja la respuesta en `respuestas.jsonl` y el lote la lee.
 
 
 ### Arranque automático en la Pi (paso 6f)

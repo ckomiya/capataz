@@ -307,7 +307,16 @@ def test_cupo_agotado_pregunta_y_con_otro_modelo_el_lote_sigue(tmp_path, repo, p
     assert estados(lote)["T1"] == "aprobada" and lote._t("T1")["fallos"] == []
     assert [m for _, _, _, m in cfg.worker.llamadas] == ["opencode/w", "opencode/w2", "opencode/w2"]
     texto, botones = canal.enviados[0]
-    assert [b[0] for b in botones] == ["1:esperar", "1:otro_modelo", "1:parar"] and "cupo del worker" in texto
+    assert [b[0] for b in botones] == ["1:esperar", "1:reintentar", "1:otro_modelo", "1:parar"] and "cupo del worker" in texto
+
+
+def test_reintentar_ahora_sigue_sin_esperar_ni_cambiar_de_modelo(tmp_path, repo, paquete):
+    canal = CanalFalso("1:reintentar")
+    lote, cfg = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3"), "T2": accion_buena("sumar4")},
+                       revisar_con("aprobado"), respuestas=RESP_CUPO, **_extras(canal))
+    assert lote.ejecutar() == "terminado" and lote._t("T1")["fallos"] == []
+    assert [m for _, _, _, m in cfg.worker.llamadas] == ["opencode/w"] * 3
+    assert "reintento_pedido" in lote.p.ruta_registro.read_text(encoding="utf-8")
 
 
 def test_sin_otro_modelo_de_otro_grupo_no_se_ofrece_el_cambio(tmp_path, repo, paquete):
@@ -316,7 +325,7 @@ def test_sin_otro_modelo_de_otro_grupo_no_se_ofrece_el_cambio(tmp_path, repo, pa
                        respuestas=RESP_CUPO,
                        **_extras(canal, respaldo_worker=["opencode/w2"], grupos={"opencode/w": "g1", "opencode/w2": "g1"}))
     assert lote.ejecutar() == "pausado"
-    assert [b[0] for b in canal.enviados[0][1]] == ["1:esperar", "1:parar"]
+    assert [b[0] for b in canal.enviados[0][1]] == ["1:esperar", "1:reintentar", "1:parar"]
     assert "pausa_espera" in lote.p.ruta_registro.read_text(encoding="utf-8")
 
 

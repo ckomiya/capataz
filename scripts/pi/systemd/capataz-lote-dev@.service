@@ -1,0 +1,13 @@
+[Unit]
+Description=capataz: corre el lote pendiente del dev %i
+# El revisor vive mientras lo pida algún lote; el worker de este dev está en su máquina (puente)
+Requires=opencode-revisor.service
+Wants=network-online.target kilo-revisor.service
+After=network-online.target opencode-revisor.service kilo-revisor.service
+
+[Service]
+User=capataz
+WorkingDirectory=/home/capataz/capataz
+Environment=HOME=/home/capataz
+# Sin NoNewPrivileges: las pruebas corren como «worker» con sudo -n (paso 6c)
+ExecStart=/usr/bin/python3 -u -m capataz servicio --paciente --trabajo-pendiente /home/capataz/trabajo-pendiente-%i.json

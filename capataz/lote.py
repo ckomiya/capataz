@@ -14,7 +14,7 @@ import os
 import subprocess
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -113,6 +113,8 @@ class Config:
     reanudar: bool = False           # sigue un lote que Chris mandó parar
     proyecto: str | None = None      # nombre del proyecto en la ficha; solo para mostrarlo
     agentes: list[dict] = field(default_factory=list)  # quién hace qué y dónde, según la ficha; solo para mostrarlo
+    dev: str | None = None           # máquina que hace de dev en este lote («pi», «laptop»); sale en los avisos
+    turnos: object | None = None     # turnos.Turnos: revisor y Telegram de a uno cuando hay varios lotes
     reloj: object = time.monotonic   # se pueden sustituir en pruebas
     dormir: object = time.sleep
     # En orden de preferencia. Vacías: solo `worker` y `revisor`.
@@ -251,11 +253,13 @@ class Lote:
         c = self.cfg
         if not c.remoto:
             return
+        # Cada dev que no es la Pi sube a su propia rama: así dos lotes del mismo repositorio no se pisan.
+        pizarra = "capataz/pizarra" if c.dev in (None, "pi") else f"capataz/pizarra-{c.dev}"
         try:
-            git.commit_pizarra(c.repo, self.p.carpeta, mensaje=f"pizarra del lote {self.id}")
+            git.commit_pizarra(c.repo, self.p.carpeta, pizarra, mensaje=f"pizarra del lote {self.id}")
         except git.ErrorGit as e:
             self.p.anotar("pizarra_no_guardada", motivo=str(e)[:300])
-        for rama in (self.rama, "capataz/pizarra"):
+        for rama in (self.rama, pizarra):
             try:
                 commit = git.subir(c.repo, rama, c.remoto, c.clave_ssh, c.rama_principal)
                 self.p.anotar("rama_subida", rama=rama, commit=commit)
@@ -275,9 +279,15 @@ class Lote:
         if self.cfg.avisos is None:
             return
         try:
-            self.cfg.avisos.enviar(texto)
+            self.cfg.avisos.enviar(self._de_quien() + texto)
         except (_avisos.ErrorAvisos, OSError) as e:  # un fallo de Telegram nunca cambia el resultado del lote
             self.p.anotar("aviso_fallido", motivo=str(e)[:200])
+
+    def _de_quien(self) -> str:
+        """Con varios devs, dos lotes pueden llamarse igual: el aviso dice de qué dev y proyecto es."""
+        if not self.cfg.dev:
+            return ""
+        return "[" + " · ".join(x for x in (self.cfg.dev, self.cfg.proyecto) if x) + "] "
 
     def avisar_final(self, resultado: str) -> None:
         """Aviso de lote terminado, con el enlace para abrir el PR si la rama subió. Llamar tras `publicar`."""
@@ -309,7 +319,7 @@ class Lote:
         return None
 
     def _decidir_pausa(self) -> str:
-        """'reintentar' (seguir con otro modelo) o 'salir' (el lote queda pausado, salida 3)."""
+        """'reintentar' (ahora, o con otro modelo) o 'salir' (el lote queda pausado, salida 3)."""
         c, p = self.cfg, self.p
         pausa = p.estado["pausa"]
         if pausa.get("evento") != "pausa_por_cupo":
@@ -318,7 +328,7 @@ class Lote:
         if c.avisos is None:
             return "salir"
         quien, siguiente = pausa["quien"], self._siguiente_modelo(pausa["quien"])
-        opciones = ["esperar"] + (["otro_modelo"] if siguiente else []) + ["parar"]
+        opciones = ["esperar", "reintentar"] + (["otro_modelo"] if siguiente else []) + ["parar"]
         espera, despues = c.espera_respuesta_s, "Si no respondes en 12 horas, queda en espera."
         renueva = pausa.get("renueva")
         if renueva:
@@ -326,11 +336,15 @@ class Lote:
             espera = min(espera, max(60.0, renueva - time.time() + MARGEN_RENOVACION_S))
             despues = f"El cupo se renueva hacia las {hora}: si no respondes, vuelvo a probar entonces."
         modelo = f" (modelo {pausa['modelo']})" if pausa.get("modelo") else ""
-        texto = (f"el lote {self.id} se pausó porque se agotó el cupo del {quien}{modelo} en la tarea {pausa['tarea']}. "
+        texto = (f"{self._de_quien()}el lote {self.id} se pausó porque se agotó el cupo del {quien}{modelo} en la tarea {pausa['tarea']}. "
+                 + ("El último respaldo también falló. " if pausa.get("respaldo_fallo") else "") +
                  f"¿Qué hago? {despues}"
                  "\nPlan de pago o Claude con costo: son decisiones tuyas fuera de Telegram.")
         respuesta, fuente = _avisos.decidir(p, c.avisos, pausa["tarea"], quien, texto, opciones, espera,
-                                           c.sondeo_s, c.reloj, c.dormir)
+                                           c.sondeo_s, c.reloj, c.dormir, c.turnos)
+        if respuesta == "reintentar":
+            p.anotar("reintento_pedido", tarea=pausa["tarea"])
+            return "reintentar"  # la corrida nueva vuelve a empezar por el principal
         if respuesta == "otro_modelo" and siguiente:
             clave, indice, modelo = siguiente
             p.estado[clave] = indice
@@ -358,8 +372,11 @@ class Lote:
         if modelo not in self._sin_cupo[quien]:
             self._sin_cupo[quien].append(modelo)
 
-    def _pausar(self, tarea: TareaLote, t: dict, quien: str, motivo: str, evento: str = "pausa_por_cupo") -> str:
+    def _pausar(self, tarea: TareaLote, t: dict, quien: str, motivo: str, evento: str = "pausa_por_cupo",
+                respaldo_fallo: bool = False) -> str:
         self.p.estado["pausa"] = {"tarea": tarea.id, "quien": quien, "motivo": motivo[:300], "evento": evento}
+        if respaldo_fallo:
+            self.p.estado["pausa"]["respaldo_fallo"] = True
         if evento == "pausa_por_cupo" and self._sin_cupo[quien]:
             self.p.estado["pausa"]["modelo"] = ", ".join(self._sin_cupo[quien])
         if evento == "pausa_por_cupo" and self._renuevan:
@@ -453,6 +470,10 @@ class Lote:
                         t["estado"] = PENDIENTE
                         if self._cambiar("worker", tarea, r.motivo):
                             continue
+                        if self._hubo_cupo("worker"):
+                            # el último respaldo falló y otro solo está sin cupo: se espera, no es un intento fallido
+                            t["estado"] = EN_CURSO
+                            return self._pausar(tarea, t, "worker", r.motivo, respaldo_fallo=True)
                     if r.estado == "sin_actividad" and not ag.modelo and \
                             self._pasar_al_respaldo(tarea, t, modelo, r.motivo):
                         continue  # el mismo intento vuelve a empezar desde cero con el modelo de respaldo
@@ -541,11 +562,12 @@ class Lote:
             try:
                 modelos = [ag.modelo] if ag.modelo else c.modelos_revisor[self.p.estado.get("modelo_revisor", 0):]
                 for modelo in modelos:
-                    self.p.anotar("compuerta_iniciada", tarea=tarea.id)
-                    rev = c.revisar(ag.cliente, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
-                                    c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas,
-                                    al_revisar=lambda modelo=modelo, ag=ag: self.p.anotar(
-                                        "revisor_lanzado", tarea=tarea.id, modelo=modelo, agente=ag.nombre))
+                    with self._turno_revisor(tarea):  # la compuerta y el revisor, de a un lote
+                        self.p.anotar("compuerta_iniciada", tarea=tarea.id)
+                        rev = c.revisar(ag.cliente, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
+                                        c.limites_revisor, c.frases_cupo, usuario_pruebas=c.usuario_pruebas,
+                                        al_revisar=lambda modelo=modelo, ag=ag: self.p.anotar(
+                                            "revisor_lanzado", tarea=tarea.id, modelo=modelo, agente=ag.nombre))
                     rev.tokens = tokens = sumar_tokens(tokens, rev.tokens)
                     segundos += rev.segundos
                     rev.segundos = round(segundos, 1)
@@ -575,6 +597,12 @@ class Lote:
                 if self._cambiar("revisor", tarea, rev.motivo, por_cupo=True, renueva=rev.renueva):
                     continue
             return rev
+
+    def _turno_revisor(self, tarea: TareaLote):
+        if self.cfg.turnos is None:
+            return nullcontext()
+        return self.cfg.turnos.cerrojo("revisor",
+                                       lambda: self.p.anotar("turno_revisor_espera", tarea=tarea.id))
 
     def _integrar(self, tarea: TareaLote, t: dict) -> None:
         """Avanza la rama del lote al commit aprobado. Repetirlo no cambia nada."""
