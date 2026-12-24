@@ -112,6 +112,59 @@ def test_si_todos_fallan_sin_problema_de_cupo_la_tarea_escala_como_antes(tmp_pat
     assert estados(lote)["T1"] == "escalada"
 
 
+class CanalDeToques:
+    """Telegram sin red: contesta cada pregunta con la siguiente respuesta puesta."""
+
+    def __init__(self, *respuestas):
+        self.respuestas, self.enviados, self.visto = list(respuestas), [], 0
+
+    def enviar(self, texto, botones=None):
+        self.enviados.append((texto, botones))
+        return len(self.enviados)
+
+    def actualizaciones(self, offset, espera_s):
+        preguntas = [b for _, b in self.enviados if b]
+        if len(preguntas) <= self.visto or not self.respuestas:
+            return []
+        self.visto = len(preguntas)
+        n = preguntas[-1][0][0].split(":")[0]
+        dato = f"{n}:{self.respuestas.pop(0)}"
+        return [{"update_id": offset, "callback_query": {"id": "c", "data": dato}}]
+
+    def es_mi_chat(self, u):
+        return True
+
+    def confirmar_toque(self, i, t):
+        pass
+
+
+def test_elegir_agente_muestra_la_lista_y_el_elegido_va_primero(tmp_path, repo, paquete):
+    class SinCupoUnaVez(Worker):
+        veces = 0
+
+        def correr_tarea(self, *a, **k):
+            SinCupoUnaVez.veces += 1
+            if SinCupoUnaVez.veces == 1:
+                return ResultadoTarea("limite_cupo", motivo="cupo agotado", sesion="s", renueva=time.time() + 3600)
+            return super().correr_tarea(*a, **k)
+
+    canal = CanalDeToques("elegir", "volver", "elegir", "agente1")
+    lote, cfg = montar(tmp_path, repo, paquete, {}, revisar=revisar_con("aprobado"), avisos=canal, sondeo_s=1.0,
+                       espera_respuesta_s=60.0, dormir=lambda s: None)
+    primero = SinCupo(tmp_path / "trabajo")
+    segundo = SinCupoUnaVez(tmp_path / "trabajo", ACCIONES)
+    lote.agentes["worker"] = [Agente("a", primero, modelo="opencode/uno-free", etiqueta="ATENEA, OpenCode de la Pi"),
+                              Agente("b", segundo, modelo="opencode/dos-free")]
+    assert lote.ejecutar() == "terminado"
+    assert lote.p.estado["elegido"] == {"worker": "b"}
+    assert all(t["agente_worker"] == "b" and not t["fallos"] for t in lote.p.estado["tareas"])
+    preguntas = [(t, b) for t, b in canal.enviados if b]
+    assert [x[0].split(":")[1] for x in preguntas[0][1]] == ["esperar", "reintentar", "elegir", "parar"]
+    texto, botones = preguntas[1]
+    assert "ATENEA · uno: sin cupo" in texto and "b · dos: sin cupo hasta " in texto
+    assert [x[1] for x in botones] == ["ATENEA · uno", "b · dos", "Volver"]
+
+
 def test_el_aviso_dice_cuando_se_renueva_el_cupo(tmp_path, repo, paquete, monkeypatch):
     hora = time.time() + 3600
 

@@ -34,6 +34,32 @@ class Turnos:
                     fcntl.flock(f, fcntl.LOCK_EX)
             yield
 
+    @contextmanager
+    def usando(self, nombre: str, agente: str, pizarra: Path):
+        """Anota quién tiene el turno de `nombre` y con qué agente. Llamar con el cerrojo ya tomado."""
+        ruta = self.carpeta / f"{nombre}.uso"
+        ruta.write_text(f"{Path(pizarra).resolve()}\n{agente}", encoding="utf-8")
+        try:
+            yield
+        finally:
+            ruta.unlink(missing_ok=True)
+
+    def en_uso_por_otro(self, nombre: str, pizarra: Path) -> str | None:
+        """El agente que otro lote está usando ahora en `nombre`, o None."""
+        if not fcntl:
+            return None
+        with open(self.carpeta / f"{nombre}.lock", "a") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return None  # nadie tiene el turno: lo anotado, si queda, es de un proceso cortado
+            except BlockingIOError:
+                pass
+        try:
+            otra, agente = (self.carpeta / f"{nombre}.uso").read_text(encoding="utf-8").split("\n", 1)
+        except (OSError, ValueError):
+            return None
+        return agente if otra != str(Path(pizarra).resolve()) else None
+
     def registrar(self, pizarra: Path) -> str:
         """Etiqueta corta de una pizarra: va en sus botones para saber de qué lote es cada toque."""
         ruta = str(Path(pizarra).resolve())
