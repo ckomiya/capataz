@@ -59,6 +59,17 @@ def solicitudes(casa: Path) -> list[Path]:
     return sorted((carpeta(casa) / "solicitudes").glob("*.json"))
 
 
+def en_curso(casa: Path) -> bool:
+    """¿Queda algo por mostrar? Vale hasta que el catálogo ya refleja la solicitud."""
+    for ruta in (carpeta(casa) / "solicitudes").glob("*"):
+        try:
+            if ruta.suffix in (".json", ".curso") and time.time() - ruta.stat().st_mtime <= VIGENCIA_S:
+                return True
+        except OSError:
+            pass   # el servicio la acaba de borrar
+    return False
+
+
 # --- lo que hay en cada proyecto -------------------------------------------------------------------------
 def _git(clon: Path, *args: str, env: dict | None = None) -> tuple[int, str]:
     try:
@@ -264,8 +275,10 @@ def cumplir(solicitud: dict, carpeta_fichas: Path, casa: Path, pizarras: Path, c
 
 
 def atender_una(ruta: Path, carpeta_fichas: Path, casa: Path, pizarras: Path, correr=subprocess.run) -> str:
-    solicitud = _leer_json(ruta, {})
-    ruta.unlink(missing_ok=True)   # antes de cumplirla: si algo falla, no se repite sola
+    """Cumple la solicitud y actualiza el catálogo. Mientras tanto queda como `.curso`, para que la web espere."""
+    apartada = ruta.with_suffix(".curso")   # ya no es «*.json»: si algo falla, no se repite sola
+    ruta.replace(apartada)
+    solicitud = _leer_json(apartada, {})
     try:
         mensaje = cumplir(solicitud, carpeta_fichas, casa, pizarras, correr)
     except (OSError, ValueError, KeyError, TypeError) as e:
@@ -273,6 +286,11 @@ def atender_una(ruta: Path, carpeta_fichas: Path, casa: Path, pizarras: Path, co
     catalogo = _leer_json(carpeta(casa) / "catalogo.json", {})
     catalogo["mensaje"] = f"{time.strftime('%H:%M')} · {mensaje}"
     _escribir_json(carpeta(casa) / "catalogo.json", catalogo)
+    try:   # el mensaje y el estado de los lotes llegan juntos a la web
+        refrescar(carpeta_fichas, casa)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"ERROR  {e.__class__.__name__}: {e}", flush=True)
+    apartada.unlink(missing_ok=True)
     return mensaje
 
 
@@ -282,7 +300,6 @@ def servir(carpeta_fichas: Path, casa: Path, pizarras: Path, dormir=time.sleep) 
         try:
             for ruta in solicitudes(casa):
                 print(atender_una(ruta, carpeta_fichas, casa, pizarras), flush=True)
-                proximo = 0.0
             if time.time() >= proximo:
                 refrescar(carpeta_fichas, casa)
                 proximo = time.time() + CADA_CATALOGO_S
