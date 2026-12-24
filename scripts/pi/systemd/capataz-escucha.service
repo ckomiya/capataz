@@ -1,0 +1,16 @@
+[Unit]
+Description=capataz: escucha /reanudar en Telegram
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=capataz
+WorkingDirectory=/home/capataz/capataz
+Environment=HOME=/home/capataz
+NoNewPrivileges=yes
+ExecStart=/usr/bin/python3 -u -m capataz escucha --ficha ejemplos/pi/ficha.toml --turnos /home/capataz/.config/capataz/turnos
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

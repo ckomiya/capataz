@@ -50,7 +50,26 @@ def leer_trabajo(ruta: Path) -> tuple[list[str], Path]:
         raise ValueError(f"el trabajo pendiente no sirve ({ruta}): {e}") from None
 
 
-def correr(ruta: Path, lanzar, avisar, dormir=time.sleep, reloj=time.monotonic, paciente: bool = False) -> int:
+def dormir_despertable(ruta: Path, segundos: float, dormir=time.sleep) -> None:
+    """La espera de un lote en pausa, que `/reanudar` puede cortar.
+
+    Mientras dura hay un archivo «.durmiendo» junto al pendiente; si aparece «.despertar», se deja de esperar.
+    """
+    durmiendo = ruta.with_name(ruta.name + ".durmiendo")
+    despertar = ruta.with_name(ruta.name + ".despertar")
+    despertar.unlink(missing_ok=True)
+    durmiendo.touch()
+    try:
+        while segundos > 0 and not despertar.exists():
+            dormir(min(5, segundos))
+            segundos -= 5
+    finally:
+        durmiendo.unlink(missing_ok=True)
+        despertar.unlink(missing_ok=True)
+
+
+def correr(ruta: Path, lanzar, avisar, dormir=time.sleep, reloj=time.monotonic, paciente: bool = False,
+           pausar=None) -> int:
     """lanzar(args) -> código de salida de `lote`; avisar(args, texto). 0 si quedó resuelto, 1 si se abandonó.
 
     `paciente` es para un dev que no es la Pi (p. ej. la laptop apagada): el lote lo espera, no se abandona.
@@ -85,7 +104,7 @@ def correr(ruta: Path, lanzar, avisar, dormir=time.sleep, reloj=time.monotonic, 
             fallos = 0
             espera = _espera_por_cupo(pizarra)
             print(f"Lote pausado: se vuelve a intentar en {round(espera / 60)} minutos.", flush=True)
-            dormir(espera)
+            (pausar or dormir)(espera)
         elif codigo == 4 and fallos < len(ESPERAS_ARRANQUE):
             print(f"Un servidor no responde: se reintenta en {ESPERAS_ARRANQUE[fallos]} s.", flush=True)
             dormir(ESPERAS_ARRANQUE[fallos])

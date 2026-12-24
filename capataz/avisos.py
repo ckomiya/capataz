@@ -250,7 +250,14 @@ def _partes(toque: dict) -> tuple[str, str, str]:
 
 
 def _repartir(canal, update: dict, turnos, mia: str) -> bool:
-    """Un toque para otro lote se deja en sus respuestas.jsonl, donde él lo lee. True si era de otro."""
+    """Lo que no es para este lote no se pierde. True si era de otro.
+
+    Un toque para otro lote se deja en sus respuestas.jsonl, donde él lo lee; un pedido de /reanudar (mensaje o botón),
+    en la cola que atiende `escucha`.
+    """
+    if turnos and canal.es_mi_chat(update) and es_pedido(update):
+        turnos.anotar_pedido(update)
+        return True
     toque = update.get("callback_query")
     if not (turnos and toque and canal.es_mi_chat(update)):
         return False
@@ -263,6 +270,15 @@ def _repartir(canal, update: dict, turnos, mia: str) -> bool:
         guardar_respuesta_archivo(destino, int(n), clave, ahora)
         canal.confirmar_toque(str(toque.get("id", "")), f"Recibido: {ETIQUETAS.get(clave, 'agente elegido')}")
     return True
+
+
+def es_pedido(update: dict) -> bool:
+    """¿Es /reanudar o uno de sus botones?"""
+    toque = update.get("callback_query")
+    if toque:
+        return str(toque.get("data", "")).startswith("r:")
+    texto = str((update.get("message") or {}).get("text", "")).strip()
+    return bool(re.fullmatch(r"/reanudar(@\w+)?", texto, re.IGNORECASE))
 
 
 def _olvidar(canal, offset: int) -> None:

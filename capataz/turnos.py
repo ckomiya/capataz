@@ -6,6 +6,7 @@ cerrojo de archivo. La carpeta de turnos es privada de `capataz`.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from contextlib import contextmanager
 from pathlib import Path
@@ -33,6 +34,40 @@ class Turnos:
                         al_esperar()
                     fcntl.flock(f, fcntl.LOCK_EX)
             yield
+
+    @contextmanager
+    def intentar(self, nombre: str):
+        """Como `cerrojo`, sin esperar: entrega False si otro tiene el turno."""
+        with open(self.carpeta / f"{nombre}.lock", "a") as f:
+            libre = True
+            if fcntl:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    libre = False
+            yield libre
+
+    def anotar_pedido(self, pedido: dict) -> None:
+        with self.cerrojo("pedidos"):
+            with open(self.carpeta / "pedidos.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(pedido, ensure_ascii=False) + "\n")
+
+    def tomar_pedidos(self) -> list[dict]:
+        """Los pedidos anotados, que quedan quitados de la cola."""
+        ruta = self.carpeta / "pedidos.jsonl"
+        with self.cerrojo("pedidos"):
+            try:
+                lineas = ruta.read_text(encoding="utf-8").splitlines()
+                ruta.unlink()
+            except FileNotFoundError:
+                return []
+        pedidos = []
+        for linea in lineas:
+            try:
+                pedidos.append(json.loads(linea))
+            except ValueError:
+                pass
+        return pedidos
 
     @contextmanager
     def usando(self, nombre: str, agente: str, pizarra: Path):
