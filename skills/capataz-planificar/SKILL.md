@@ -54,4 +54,16 @@ falta). Ahí están el formato, la comprobación con `capataz validar` y cómo e
 - No entregues el lote con errores de `validar`.
 - Si esta sesión no deja subir la rama `paquete-L-NNN`, sube la que sí permita y dilo.
 
+## 5. El PR lleva descripción
+
+Escribe un título, `Paquete L-NNN: <resumen corto>`, y una descripción con:
+
+- **Pedido:** lo que pidió la persona, en una o dos frases.
+- **Tareas:** una línea cada una.
+- **Decisiones tomadas por defecto:** lo que el pedido no definía y elegiste tú, o «ninguna».
+
+Sin claves, rutas de tu equipo ni datos personales. Si `gh auth status` funciona, abre tú el PR contra la rama
+principal con ese título y esa descripción (`gh pr create`), sin fusionarlo. Si no, muestra el título y la descripción
+en bloques separados, listos para pegar, junto al enlace para abrirlo.
+
 Termina con la lista de tareas, una línea cada una, y el enlace del PR. La persona lo aprueba fusionando.

@@ -31,3 +31,8 @@ def test_la_orden_de_la_skill_funciona_con_cada_ficha(ficha, tmp_path):
     texto = salida.read_text(encoding="utf-8-sig")
     nombre = tomllib.loads(ruta.read_text(encoding="utf-8"))["proyecto"]["nombre"]
     assert nombre in texto and "paquete-L-009" in texto and "cuente los gastos" in texto
+
+
+def test_el_pr_no_queda_sin_descripcion():
+    assert "gh pr create" in TEXTO and "listos para pegar" in TEXTO
+    assert "sin fusionarlo" in TEXTO
