@@ -59,7 +59,7 @@ modelo = "opencode/subq-savant-1.4-free"
 # la tarea en curso, con tu sesión de Claude Code de la laptop (tu plan, sin API key). Necesita el puente abierto.
 [[agente]]
 nombre = "laptop-claude-worker"
-alias = "CÓNDOR"
+alias = "QUIRÓN"
 maquina = "laptop"
 herramienta = "claude"
 roles = ["worker"]

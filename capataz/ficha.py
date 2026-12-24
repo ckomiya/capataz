@@ -6,6 +6,7 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import ajustes
 from .comun import Resultado, buscar_claves, revisar_tabla
 
 S = ("str", True, None, None)  # atajo: texto obligatorio
@@ -94,11 +95,21 @@ ESQ_WORKER = {"comandos_permitidos": ("lista", False, None, None), "usuario_prue
 PROHIBIDO_EN_PATRON = re.compile(r"[;&|<>`$\n\r(){}\\]")
 
 
-def leer_toml(ruta: Path, res: Resultado):
-    """Devuelve el contenido del TOML o None (con el error anotado)."""
+def leer_toml(ruta: Path, res: Resultado, con_ajustes: dict | None = None):
+    """Devuelve el contenido del TOML o None (con el error anotado).
+
+    Una ficha sale con los ajustes de la web de configuración encima (`con_ajustes`, o los guardados).
+    """
     try:
         with open(ruta, "rb") as f:
-            return tomllib.load(f)
+            datos = tomllib.load(f)
+        if "agente" not in datos:
+            return datos
+        try:
+            return ajustes.aplicar(datos, Path(ruta).name, ajustes.leer() if con_ajustes is None else con_ajustes)
+        except (ValueError, AttributeError, TypeError) as e:
+            res.error(ruta.name, f"los ajustes guardados no sirven ({ajustes.ruta()}): {e}")
+            return None
     except FileNotFoundError:
         res.error(ruta.name, f"no existe ({ruta})")
     except tomllib.TOMLDecodeError as e:
@@ -152,9 +163,9 @@ def _direccion_local(agente: dict, campo: str, donde: str, res: Resultado) -> No
         res.error(donde, f"«{campo}» apunta a {host}: solo se admite 127.0.0.1, salvo que el agente declare vpn = true (T7)")
 
 
-def validar_ficha(ruta: Path) -> Resultado:
+def validar_ficha(ruta: Path, con_ajustes: dict | None = None) -> Resultado:
     res = Resultado()
-    datos = leer_toml(ruta, res)
+    datos = leer_toml(ruta, res, con_ajustes)
     if datos is None:
         return res
     n = ruta.name

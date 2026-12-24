@@ -46,6 +46,19 @@ for ruta in glob.glob(os.path.join(glob.escape(casa), "trabajo-pendiente*.json")
         sys.exit(f"ese lote de este proyecto ya está pendiente ({ruta})")
 PY
 
+# Copia de los ajustes de la web para este lote: lo que se cambie después vale desde el siguiente.
+AJUSTES="$(python3 - "$RAIZ" "$PIZARRA" <<'PY'
+import hashlib, os, sys
+sys.path.insert(0, sys.argv[1])
+from capataz import ajustes
+nombre = hashlib.sha256(os.path.abspath(sys.argv[2]).encode()).hexdigest()[:12]
+destino = os.path.expanduser(f"~/.config/capataz/ajustes-lotes/{nombre}.json")
+ajustes.guardar(ajustes.leer(), destino)
+print(destino)
+PY
+)"
+export CAPATAZ_AJUSTES="$AJUSTES"
+
 if [ -n "$ID" ]; then
     case "$ID" in L-*[!A-Za-z0-9._-]*) echo "identificador no válido: $ID"; exit 1 ;; L-?*) ;; *) echo "identificador no válido: $ID"; exit 1 ;; esac
     [ -d "$REPO" ] || { echo "falta la copia del proyecto en $REPO (ver README: otro proyecto)"; exit 1; }
@@ -67,8 +80,12 @@ else
     DESDE="origin/base/L2"
 fi
 DEV="$DEV" LOTE="$LOTE" RUTA_FICHA="$RAIZ/$FICHA" DESDE="$DESDE" SUBIR="${SUBIR:-}" PIZARRA="$PIZARRA" FICHA="$FICHA" REPO="$REPO" REMOTO="$REMOTO" LLAVE="$LLAVE" \
-    python3 - "$PENDIENTE" <<'PY'
-import json, os, sys, tomllib
+    RAIZ="$RAIZ" python3 - "$PENDIENTE" <<'PY'
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, os.environ["RAIZ"])
+from capataz.comun import Resultado
+from capataz.ficha import leer_toml
 e, destino = os.environ, sys.argv[1]
 args = [e["LOTE"], "--repo", e["REPO"], "--trabajo", "/srv/trabajo-worker",
         "--pizarra", os.path.abspath(e["PIZARRA"]),
@@ -77,8 +94,11 @@ args = [e["LOTE"], "--repo", e["REPO"], "--trabajo", "/srv/trabajo-worker",
         "--modelo-revisor", "opencode/deepseek-v4.1-flash-free", "--modelo-revisor", "opencode/subq-savant-1.4-free",
         "--python", "/srv/venv-worker/bin/python", "--desde", e["DESDE"]]
 # Worker y revisor, en el orden de la ficha: el primero manda y los demás son respaldo.
-with open(e["RUTA_FICHA"], "rb") as f:
-    agentes = tomllib.load(f)["agente"]
+res = Resultado()
+ficha = leer_toml(Path(e["RUTA_FICHA"]), res)
+if ficha is None:
+    sys.exit(res.errores[0])
+agentes = ficha["agente"]
 # Los workers son los del dev; los revisores, todos (se turnan entre lotes).
 for rol in ("worker", "revisor"):
     activos = [a for a in agentes if a.get("estado") == "activo" and a.get("herramienta") in ("opencode", "kilo", "claude")
@@ -90,6 +110,7 @@ for rol in ("worker", "revisor"):
                  + (f" (los hay en: {', '.join(otros)}; usa DEV=...)" if otros and rol == "worker" else ""))
     for nombre in nombres:
         args += [f"--agente-{rol}", nombre]
+args += ["--ajustes", os.environ["CAPATAZ_AJUSTES"]]
 args += ["--dev", e["DEV"], "--turnos", os.path.expanduser("~/.config/capataz/turnos")]
 if e.get("SUBIR") == "1":
     args += ["--remoto", e["REMOTO"], "--clave-ssh", e["LLAVE"]]

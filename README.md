@@ -294,6 +294,17 @@ sudo sh /home/capataz/capataz/scripts/pi/alta_escucha.sh
 
 El servicio `capataz-escucha` solo atiende el chat de la ficha y no lanza lotes nuevos. De cada dev guarda un lote parado y uno abandonado, los más recientes.
 
+### Web de configuración
+
+Cambia el nombre de los agentes (uno por máquina, rol y programa, para todos los proyectos) y, por proyecto, su orden (principal y respaldos) y su uso (activo, a pedido o apagado). No toca las fichas: guarda `~/.config/capataz/ajustes.json`, que se aplica encima. Vale desde el siguiente lote. Instalar (pide la contraseña), y repetir tras cada `git pull`:
+
+```
+sudo sh /home/capataz/capataz/scripts/pi/alta_config.sh
+sudo tailscale serve --bg --https=8444 http://127.0.0.1:8091
+```
+
+Escucha solo en 127.0.0.1; no la publiques con `funnel`. Para cambiar la contraseña: `sudo -iu capataz sh -c 'cd ~/capataz && python3 -m capataz web-clave'`.
+
 ### Arranque automático en la Pi (paso 6f)
 
 El lote lo lanza Chris; si la Pi se reinicia o se corta la luz, se retoma solo. Los dos `opencode serve` solo están encendidos mientras hay un lote (incluidas las 6 horas de espera de uno pausado).

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -38,6 +39,7 @@ AYUDA = """Uso:
   python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|reintentar|otro_modelo|parar
   python3 -m capataz servicio --trabajo-pendiente ARCHIVO
   python3 -m capataz escucha --ficha FICHA [--turnos CARPETA]
+  python3 -m capataz web-clave | web [--puerto 8091] [--host-permitido NOMBRE] [--pizarras CARPETA]
   python3 -m capataz lider pedido --funciones ARCHIVO --proyecto DIR --lote L-001 [--salida F] [--ficha F] [--reglas R]
   python3 -m capataz lider anotar --proyecto DIR --lote L-001 [--tipo pedido|cierre] [--sesion ID]... [--sin-subir]
   python3 -m capataz lider cierre --proyecto DIR --lote L-001 [--pizarra DIR] [--salida F]
@@ -100,7 +102,7 @@ def _imprimir(titulo: str, res: Resultado) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
     p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar",
-                                        "avisar", "responder", "servicio", "escucha", "lider", "puente", "equipo"])
+                                        "avisar", "responder", "servicio", "escucha", "web", "web-clave", "lider", "puente", "equipo"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -140,6 +142,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--pregunta", type=int)
     p.add_argument("--respuesta")
     p.add_argument("--trabajo-pendiente", type=Path)
+    p.add_argument("--ajustes", type=Path)  # lote: copia de los ajustes tomada al lanzarlo
+    p.add_argument("--puerto", type=int, default=8091)
+    p.add_argument("--host-permitido", action="append", default=[])
+    p.add_argument("--pizarras", type=Path)
     p.add_argument("--funciones", type=Path)
     p.add_argument("--lote", dest="id_lote")
     p.add_argument("--salida", type=Path)
@@ -167,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
                                 pausar=lambda s: _servicio.dormir_despertable(a.trabajo_pendiente, s))
     if a.orden == "escucha":
         return _escucha_cmd(a, p)
+    if a.orden in ("web", "web-clave"):
+        return _web_cmd(a)
     if a.orden == "lider":
         return _lider_cmd(a, p)
     if a.orden == "puente":
@@ -314,6 +322,8 @@ def _lote_cmd(a, p) -> int:
     if not a.pizarra:
         p.error(f"{a.orden} necesita --pizarra")
     carpeta = Path(a.objetivo)
+    if a.ajustes:  # este proceso corre solo este lote
+        os.environ["CAPATAZ_AJUSTES"] = str(a.ajustes)
     try:
         if a.orden == "informe":
             id_lote, _, tareas = leer_lote(carpeta)
@@ -531,6 +541,32 @@ def _escucha_cmd(a, p) -> int:
         print("ERROR  " + (aviso or "la ficha no usa Telegram"))
         return 5
     escuchar(canal, Turnos(a.turnos or "~/.config/capataz/turnos"), Path.home())
+    return 0
+
+
+def _web_cmd(a) -> int:
+    from . import web_config
+    archivo = Path("~/.config/capataz/web_clave").expanduser()
+    if a.orden == "web-clave":
+        import getpass
+        clave = getpass.getpass("Contraseña nueva para la web (no se ve al escribir): ")
+        if clave != getpass.getpass("Repítela: "):
+            print("ERROR  no coinciden")
+            return 1
+        try:
+            web_config.guardar_clave(clave, archivo)
+        except ValueError as e:
+            print(f"ERROR  {e}")
+            return 1
+        print("Contraseña guardada.")
+        return 0
+    if not archivo.exists():
+        print("ERROR  falta la contraseña: python3 -m capataz web-clave")
+        return 5
+    fichas = Path(__file__).resolve().parents[1] / "ejemplos" / "pi"
+    servidor = web_config.Servidor(("127.0.0.1", a.puerto), fichas, archivo, a.pizarras, a.host_permitido)
+    print(f"Web de configuración en 127.0.0.1:{a.puerto}", flush=True)
+    servidor.serve_forever()
     return 0
 
 
