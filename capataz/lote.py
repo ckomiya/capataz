@@ -23,7 +23,7 @@ from . import avisos as _avisos
 from . import repo as git
 from . import revisor as _revisor
 from . import trabajo
-from .opencode_api import ErrorApi, Limites, sumar_tokens, tokens_de
+from .opencode_api import ErrorApi, Limites, paso_actual, sumar_tokens, tokens_de
 from .paquete import TareaLote
 
 PENDIENTE, EN_CURSO, SIN_INTEGRAR, APROBADA, ESCALADA, BLOQUEADA = (
@@ -65,6 +65,22 @@ class Pizarra:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.ruta_estado)
+
+    @property
+    def ruta_actividad(self) -> Path:
+        return self.carpeta / "actividad.json"
+
+    def actividad(self, dato: dict | None) -> None:
+        """Lo que hace el agente ahora, para el monitor. Es prescindible: un fallo no toca el lote."""
+        try:
+            if dato is None:
+                self.ruta_actividad.unlink(missing_ok=True)
+                return
+            tmp = self.ruta_actividad.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"hora": self.ahora(), **dato}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self.ruta_actividad)
+        except (OSError, ValueError):
+            pass
 
     def anotar(self, evento: str, **datos) -> None:
         linea = json.dumps({"hora": self.ahora(), "evento": evento, **datos}, ensure_ascii=False)
@@ -504,9 +520,10 @@ class Lote:
                 trabajo.preparar(carpeta, c.repo, base)
                 try:
                     enviados = ag.transporte.enviar(carpeta) if ag.transporte else None
-                    r = ag.cliente.correr_tarea(prompt_worker(self.texto, tarea, intento, motivo_prev), modelo,
-                                                ag.limites or c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}",
-                                                al_abrir=guardar_sesion)
+                    with self._observar(ag.cliente, "worker", tarea.id, ag.nombre, carpeta):
+                        r = ag.cliente.correr_tarea(prompt_worker(self.texto, tarea, intento, motivo_prev), modelo,
+                                                    ag.limites or c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}",
+                                                    al_abrir=guardar_sesion)
                     if r.quieta_tras_abort is not False:
                         t["sesion_worker"] = None  # terminó, o se canceló y quedó quieta; si sigue ocupada se cancela al volver
                     t["segundos_worker"] = round(t["segundos_worker"] + r.segundos, 1)
@@ -626,11 +643,12 @@ class Lote:
                     hay_otro = modelo != modelos[-1] or len(self._fuera["revisor"]) + 1 < len(self.agentes["revisor"])
                     with self._turno_revisor(tarea, ag):  # la compuerta y el revisor, de a un lote
                         self.p.anotar("compuerta_iniciada", tarea=tarea.id)
-                        rev = c.revisar(ag.cliente, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
-                                        c.limites_revisor, c.frases_cupo, intentos=1 if hay_otro else 3,
-                                        usuario_pruebas=c.usuario_pruebas,
-                                        al_revisar=lambda modelo=modelo, ag=ag: self.p.anotar(
-                                            "revisor_lanzado", tarea=tarea.id, modelo=modelo, agente=ag.nombre))
+                        with self._observar(ag.cliente, "revisor", tarea.id, ag.nombre):
+                            rev = c.revisar(ag.cliente, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
+                                            c.limites_revisor, c.frases_cupo, intentos=1 if hay_otro else 3,
+                                            usuario_pruebas=c.usuario_pruebas,
+                                            al_revisar=lambda modelo=modelo, ag=ag: self.p.anotar(
+                                                "revisor_lanzado", tarea=tarea.id, modelo=modelo, agente=ag.nombre))
                     rev.tokens = tokens = sumar_tokens(tokens, rev.tokens)
                     segundos += rev.segundos
                     rev.segundos = round(segundos, 1)
@@ -660,6 +678,26 @@ class Lote:
                 if self._cambiar("revisor", tarea, rev.motivo, por_cupo=True, renueva=rev.renueva):
                     continue
             return rev
+
+    @contextmanager
+    def _observar(self, cliente, quien: str, tarea: str, agente: str, raiz=None):
+        """Mientras dura, anota en la pizarra cada paso nuevo del agente."""
+        previo = None
+
+        def anotar_paso(crudo: str) -> None:
+            nonlocal previo
+            paso = paso_actual(crudo, raiz)
+            if paso and paso != previo:
+                previo = paso
+                self.p.actividad({"tarea": tarea, "quien": quien, "agente": agente, **paso})
+
+        self.p.actividad(None)  # lo de antes ya no vale
+        cliente.observador = anotar_paso
+        try:
+            yield
+        finally:
+            cliente.observador = None
+            self.p.actividad(None)
 
     @contextmanager
     def _turno_revisor(self, tarea: TareaLote, ag: Agente):

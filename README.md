@@ -82,6 +82,8 @@ sudo -iu capataz sh -c 'SUBIR=1 sh ~/capataz/scripts/pi/lanzar.sh /srv/pizarras/
 
 El alta crea el usuario `monitor`, que solo puede leer esa carpeta. Las pizarras fuera de ella siguen funcionando igual, pero el monitor no las ve.
 
+Mientras un agente OpenCode o Kilo trabaja, la pizarra tiene además `actividad.json`: `hora`, `tarea`, `quien` (worker o revisor), `agente`, `accion`, `archivo` (o `null`) y `pasos`. Solo metadatos (nunca texto, código ni comandos); se borra al terminar el turno del agente y no se sube a GitHub.
+
 Cada lanzamiento deja además `equipo-<proyecto>.json` junto a la pizarra, con los agentes de la ficha y su orden, para el monitor. Tras cambiar la ficha se puede actualizar sin lanzar: `python3 -m capataz equipo --ficha ejemplos/pi/ficha-monitor.toml --destino /srv/pizarras`.
 
 Para dejar el monitor (`capataz-monitor`, un repositorio aparte que hoy es privado) corriendo como servicio, o actualizarlo: `sudo sh /home/capataz/capataz/scripts/pi/alta_monitor_servicio.sh`. Escucha solo en 127.0.0.1; al terminar imprime la orden de `tailscale serve` para verlo desde otro equipo de tu red Tailscale.
