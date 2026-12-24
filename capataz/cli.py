@@ -401,8 +401,14 @@ def _agentes(ficha: Path, nombres: list[str]) -> list:
         transporte = None
         if datos.get("api_archivos"):
             transporte = Transporte(datos["api_archivos"], cliente.clave)
+        a_pedido, limites = datos.get("a_pedido") is True, None
+        if "tarea_max_min" in datos or "inactividad_max_min" in datos:
+            base = Limites()
+            limites = Limites(total_s=datos.get("tarea_max_min", base.total_s / 60) * 60,
+                              inactividad_s=datos.get("inactividad_max_min", base.inactividad_s / 60) * 60)
+        nota = ("usa tu plan Pro" if datos["herramienta"] == "claude" else "lento") if a_pedido else ""
         res.append(_lote.Agente(nombre, cliente, transporte, datos.get("modelo"), _etiqueta(datos),
-                                datos.get("api"), datos.get("a_pedido") is True))
+                                datos.get("api"), a_pedido, limites, nota))
     return res
 
 

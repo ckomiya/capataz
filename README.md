@@ -219,6 +219,10 @@ Un worker que nunca es principal ni respaldo: solo aparece en «Elegir agente» 
 
 Para usarlo: Claude Code instalado y con sesión iniciada en la laptop, `capataz puente` reiniciado con el código nuevo, y la ficha con su `[[agente]]` (`herramienta = "claude"`, `a_pedido = true`; ver `ejemplos/pi/ficha-prueba-laptop.toml`).
 
+### Modelo local a pedido (Pi)
+
+Igual que Claude Code a pedido, pero con un modelo que corre en la propia Pi (Qwen3.5 4B, llama.cpp) a través del OpenCode del worker: no gasta cupo y nada sale de la Pi. Es muy lento (una tarea real tardó 57 minutos), así que su `[[agente]]` trae límites propios (`tarea_max_min = 240`, `inactividad_max_min = 45`). Se instala con `sudo sh scripts/pi/alta_modelo_local.sh`; hoy está en `ficha-monitor.toml`.
+
 ### Un lote por máquina (varios devs)
 
 Cada máquina es un «dev» y lleva su propio lote, del mismo proyecto o de otro. El capataz corre solo en la Pi: reparte, corre las pruebas, manda a revisar y avisa. La Pi además es un dev.

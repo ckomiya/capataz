@@ -84,6 +84,8 @@ class Agente:
     etiqueta: str | None = None  # cómo se le nombra en los avisos, p. ej. «Kilo de la Pi»
     servidor: str | None = None  # su «api»: si no responde, caen todas las entradas que la comparten
     a_pedido: bool = False       # solo trabaja si Chris lo elige, y solo en la tarea en curso
+    limites: Limites | None = None  # tiempos propios como worker (un modelo local es mucho más lento)
+    nota: str = ""               # qué saber antes de elegirlo «a pedido»
 
 
 @dataclass
@@ -410,7 +412,8 @@ class Lote:
             elif i in self._fuera[quien]:
                 estado = "falló"
             else:
-                estado = "a pedido, usa tu plan Pro (solo esta tarea)" if a.a_pedido else "disponible"
+                nota = f", {a.nota}" if a.nota else ""
+                estado = f"a pedido{nota} (solo esta tarea)" if a.a_pedido else "disponible"
             lineas.append(f"• {alias} · {modelo}: {estado}")
         texto = (f"{self._de_quien()}¿qué agente de {quien} pruebo primero? Los demás quedan de respaldo.\n"
                  + "\n".join(lineas))
@@ -502,7 +505,7 @@ class Lote:
                 try:
                     enviados = ag.transporte.enviar(carpeta) if ag.transporte else None
                     r = ag.cliente.correr_tarea(prompt_worker(self.texto, tarea, intento, motivo_prev), modelo,
-                                                c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}",
+                                                ag.limites or c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}",
                                                 al_abrir=guardar_sesion)
                     if r.quieta_tras_abort is not False:
                         t["sesion_worker"] = None  # terminó, o se canceló y quedó quieta; si sigue ocupada se cancela al volver

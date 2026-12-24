@@ -5,7 +5,7 @@ etapa = "mvp"                 # mvp | crecimiento | mantenimiento
 criticidad = "prototipo"      # prototipo | critico
 prioridad = "cuota"           # cuota | rapidez
 cuota_max_lote = 200000       # tokens ponderados de Claude por lote
-proveedores_permitidos = ["opencode", "kilo", "openrouter"]
+proveedores_permitidos = ["opencode", "kilo", "openrouter", "llamacpp"]
 rama_principal = "main"
 hogar_control = "pi"          # máquina donde vive el capataz
 remoto = "git@github.com:ckomiya/capataz-monitor.git"
@@ -58,6 +58,24 @@ clave_api_archivo = "~/.config/capataz/opencode_clave_worker"   # clave propia: 
 carpeta_trabajo = "/srv/trabajo-worker"
 version_opencode = "1.19.6"
 modelo = "opencode/subq-savant-1.4-free"
+
+# Modelo local «a pedido»: solo sale en «Elegir agente» de Telegram y hace la tarea en curso. Es muy lento, por eso
+# tiene sus propios límites. Antes, una vez: sudo sh scripts/pi/alta_modelo_local.sh
+[[agente]]
+nombre = "pi-local-worker"
+alias = "MORBIUS"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "activo"
+a_pedido = true
+tarea_max_min = 240
+inactividad_max_min = 45
+api = "http://127.0.0.1:4096"
+clave_api_archivo = "~/.config/capataz/opencode_clave_worker"
+carpeta_trabajo = "/srv/trabajo-worker"
+version_opencode = "1.19.6"
+modelo = "llamacpp/qwen3-4b"
 
 [[agente]]
 nombre = "pi-kilo-worker"
@@ -123,6 +141,13 @@ clave_api_archivo = "~/.config/capataz/kilo_clave_revisor"
 carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "7.11.2"
 modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
+
+[[modelo]]
+id = "llamacpp/qwen3-4b"
+grupo_cupo = "local"
+gratuito = true
+aprobado = true
+roles = ["worker"]
 
 [[modelo]]
 id = "opencode/deepseek-v4.1-flash-free"

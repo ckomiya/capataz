@@ -34,7 +34,7 @@ ESQ_MAQUINA = {
 }
 # Kilo trae el mismo servidor HTTP que OpenCode: se maneja igual.
 HERRAMIENTAS = ("opencode", "kilo")
-# Claude Code solo «a pedido»: worker en la laptop, vía puente, cuando Chris lo elige. Nunca principal ni respaldo.
+# «a_pedido»: un worker que nunca es principal ni respaldo; trabaja cuando Chris lo elige. Claude Code solo va así.
 A_PEDIDO = "claude"
 
 ESQ_AGENTE = {
@@ -51,7 +51,9 @@ ESQ_AGENTE = {
     "alias": ("str", False, None, None),              # nombre para mostrar en avisos y en el monitor
     "version_opencode": ("str", False, None, None),
     "vpn": ("bool", False, None, None),
-    "a_pedido": ("bool", False, None, None),          # solo si se elige por Telegram (herramienta claude)
+    "a_pedido": ("bool", False, None, None),          # solo si se elige por Telegram (Claude Code, modelo local)
+    "tarea_max_min": ("int", False, None, 1),         # límites propios del worker; si faltan, los de reglas.toml
+    "inactividad_max_min": ("int", False, None, 1),
     "modelo": ("str", False, None, None),             # modelo propio: este agente no usa los del lote
 }
 ESQ_MODELO = {
@@ -189,8 +191,8 @@ def validar_ficha(ruta: Path) -> Resultado:
             for campo in ("api", "api_archivos", "clave_api_archivo", "carpeta_trabajo", "modelo"):
                 if campo not in a:
                     res.error(d, f"un agente claude necesita «{campo}»")
-        elif a.get("a_pedido") is True:
-            res.error(d, "«a_pedido» solo vale para Claude Code")
+        elif a.get("a_pedido") is True and (a.get("roles") != ["worker"] or "modelo" not in a):
+            res.error(d, "un agente «a_pedido» solo puede ser worker y necesita su «modelo»")
     for i, m in enumerate(modelos, 1):
         d = f"{n} [[modelo]] #{i}"
         revisar_tabla(m, ESQ_MODELO, d, res)

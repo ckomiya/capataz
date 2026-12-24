@@ -122,7 +122,7 @@ def test_los_agentes_salen_de_la_ficha_en_orden(tmp_path):
     assert r.returncode == 0, r.stderr + r.stdout
     args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
     orden = {rol: [args[i + 1] for i, x in enumerate(args) if x == f"--agente-{rol}"] for rol in ("worker", "revisor")}
-    assert orden["worker"] == ["pi-opencode-worker-deepseek", "pi-opencode-worker"]
+    assert orden["worker"] == ["pi-opencode-worker-deepseek", "pi-opencode-worker", "pi-local-worker"]
     assert orden["revisor"] == ["pi-openrouter-revisor", "pi-opencode-revisor-deepseek", "pi-opencode-revisor"]
 
 
