@@ -234,3 +234,22 @@ def test_la_laptop_sale_de_otra_ficha_del_mismo_repositorio(mundo, sin_red):
     correr = Falso()
     assert "Laptop valtian" in cumplir(mundo, correr, dev="laptop")
     assert correr.llamadas[0][1]["env"]["FICHA"].endswith("ficha-prueba-laptop.toml")
+
+
+def test_la_web_espera_hasta_que_el_catalogo_refleja_la_solicitud(mundo, sin_red, monkeypatch):
+    fichas, casa, clon = mundo
+    rama_del_lote(clon, "L-001")
+    lanzador.refrescar(fichas, casa)
+    original, visto = lanzador.refrescar, []
+
+    def refrescar(*args):
+        visto.append(lanzador.en_curso(casa))
+        original(*args)
+        visto.append(lanzador.en_curso(casa))
+
+    monkeypatch.setattr(lanzador, "refrescar", refrescar)
+    cumplir(mundo, Falso(), accion="descartar")
+    assert visto == [True, True] and not lanzador.en_curso(casa)
+    catalogo = json.loads((lanzador.carpeta(casa) / "catalogo.json").read_text(encoding="utf-8"))
+    lote = catalogo["proyectos"]["ficha.toml"]["lotes"][0]
+    assert lote["estado"] == "descartado" and "ya no retiene" in catalogo["mensaje"]

@@ -517,7 +517,7 @@ class _Peticion(BaseHTTPRequestHandler):
         catalogo = lanzador._leer_json(archivo, {})
         if ruta == "/confirmar":
             return pagina_confirmar(todas, catalogo, consulta, token, tema)
-        return pagina_lotes(todas, consulta.get("ficha", ""), catalogo, bool(lanzador.solicitudes(self.server.casa)),
+        return pagina_lotes(todas, consulta.get("ficha", ""), catalogo, lanzador.en_curso(self.server.casa),
                             token, "", tema)
 
     def _lanzar(self, formulario: dict):
