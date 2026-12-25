@@ -86,7 +86,7 @@ def _git(clon: Path, *args: str, env: dict | None = None) -> tuple[int, str]:
 
 def traer(clon: Path, proyecto: dict) -> bool:
     rama, llave = str(proyecto["rama_principal"]), os.path.expanduser(str(proyecto["clave_ssh_archivo"]))
-    ssh = f"ssh -o BatchMode=yes -i {llave} -o IdentitiesOnly=yes"
+    ssh = f"ssh -o BatchMode=yes -o ConnectTimeout=10 -i {llave} -o IdentitiesOnly=yes"   # sin GitHub, la web no espera
     codigo, _ = _git(clon, "fetch", "--quiet", "--prune", str(proyecto["remoto"]),
                      f"+refs/heads/{rama}:refs/remotes/origin/{rama}", "+refs/heads/lote-*:refs/remotes/origin/lote-*",
                      env={"GIT_SSH_COMMAND": ssh})
