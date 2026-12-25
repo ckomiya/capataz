@@ -47,7 +47,8 @@ def leer_o_crear_clave(base: Path) -> str:
 def entorno_opencode(base: Path, clave: str, permiso: str) -> dict:
     """Sin las claves que haya en la sesión de Windows y con datos de OpenCode aparte de los tuyos."""
     env = {k: v for k, v in os.environ.items() if not SECRETA.search(k)}
-    env.update({"OPENCODE_SERVER_PASSWORD": clave, "OPENCODE_PERMISSION": permiso})
+    env.update({"OPENCODE_SERVER_PASSWORD": clave, "OPENCODE_PERMISSION": permiso,
+                "OPENCODE_DISABLE_PROJECT_CONFIG": "1"})   # sin plugins ni configuración que traiga el proyecto
     for nombre, carpeta in (("XDG_DATA_HOME", "datos"), ("XDG_CONFIG_HOME", "config"),
                             ("XDG_STATE_HOME", "estado"), ("XDG_CACHE_HOME", "cache")):
         env[nombre] = str(base / "opencode" / carpeta)

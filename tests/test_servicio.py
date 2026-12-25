@@ -104,6 +104,8 @@ def test_lote_sale_con_4_si_el_servidor_no_responde_y_con_5_por_otro_error(tmp_p
             "--reglas", str(Path(__file__).parent.parent / "ejemplos" / "pi" / "reglas.toml"), "--agente-worker",
             "pi-worker", "--agente-revisor", "pi-revisor", "--modelo", "m", "--modelo-revisor", "m", "--sin-avisos"]
 
+    monkeypatch.setattr("capataz.compuerta.AISLADOR", __file__)  # como si el entorno aislado estuviera instalado
+
     def sin_servidor(*a, **k):
         raise ErrorApi("no responde")
     monkeypatch.setattr(cli, "cliente_desde_ficha", sin_servidor)

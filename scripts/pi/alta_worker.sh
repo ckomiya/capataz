@@ -72,4 +72,5 @@ MODELOS=$( (cd /tmp && sudo -u worker -H /opt/opencode/bin/opencode models 2>/de
 echo "  modelos gratuitos visibles para worker: $MODELOS"
 
 [ "$FALLOS" = 0 ] || { echo "ALTA CON ERRORES"; exit 1; }
+echo "Ahora corre también:  sudo sh $AQUI/alta_aislado.sh"
 echo "ALTA CORRECTA en $(( $(date +%s) - INICIO )) segundos"

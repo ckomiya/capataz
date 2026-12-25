@@ -86,6 +86,12 @@ Mientras un agente OpenCode o Kilo trabaja, la pizarra tiene además `actividad.
 
 Cada lanzamiento deja además `equipo-<proyecto>.json` junto a la pizarra, con los agentes de la ficha y su orden, para el monitor. Tras cambiar la ficha se puede actualizar sin lanzar: `python3 -m capataz equipo --ficha ejemplos/pi/ficha-monitor.toml --destino /srv/pizarras`.
 
+**Pruebas aisladas.** El código que escribe el modelo se prueba encerrado con `bwrap`: sin red, sin claves, sin ver
+otros procesos y con solo la carpeta de la tarea. Lo usan el capataz y el worker (`capataz-aislado`). Instalación y
+prueba trampa: `sudo sh /home/capataz/capataz/scripts/pi/alta_aislado.sh`. Sin eso, un lote con `usuario_pruebas` no
+arranca. Las pruebas que necesiten internet fallan. Además, OpenCode no carga la configuración que traiga el proyecto
+(plugins, `opencode.json`); el capataz le pasa `AGENTS.md` o `CLAUDE.md` en el pedido.
+
 Para dejar el monitor (`capataz-monitor`, un repositorio aparte que hoy es privado) corriendo como servicio, o actualizarlo: `sudo sh /home/capataz/capataz/scripts/pi/alta_monitor_servicio.sh`. Escucha solo en 127.0.0.1; al terminar imprime la orden de `tailscale serve` para verlo desde otro equipo de tu red Tailscale.
 
 | En la pizarra | Qué significa |

@@ -1,0 +1,71 @@
+#!/usr/bin/python3
+"""Corre pytest encerrado con bwrap: sin red, sin variables de entorno, sin ver otros procesos y con solo la carpeta
+actual y Python. Lo instala alta_aislado.sh en /usr/local/bin, de root. Lo usan el capataz y el worker:
+    capataz-aislado [argumentos de pytest]
+Sale con 97 si no puede encerrar (nunca corre las pruebas sin encierro).
+"""
+import os
+import resource
+import subprocess
+import sys
+
+BWRAP = "/usr/bin/bwrap"
+VENV = "/srv/venv-worker"
+# Solo se encierra una carpeta de trabajo: la del worker o las copias temporales del capataz.
+PERMITIDAS = ("/srv/trabajo-worker", "/tmp", "/var/tmp")
+NO_SE_PUDO = 97
+GB = 1024 ** 3
+
+
+def carpeta_valida(carpeta: str) -> bool:
+    real = os.path.realpath(carpeta)
+    return real == PERMITIDAS[0] or any(real.startswith(p + "/") for p in PERMITIDAS)
+
+
+def encierro(carpeta: str) -> list:
+    orden = [BWRAP, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--ro-bind", "/usr", "/usr"]
+    for d in ("/bin", "/sbin", "/lib", "/lib64"):  # en Debian son enlaces a /usr
+        if os.path.islink(d):
+            orden += ["--symlink", os.readlink(d), d]
+        elif os.path.isdir(d):
+            orden += ["--ro-bind", d, d]
+    for f in ("/etc/ld.so.cache", "/etc/alternatives", "/etc/localtime", "/etc/passwd", "/etc/group"):
+        orden += ["--ro-bind-try", f, f]
+    orden += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", VENV, VENV,
+              "--bind", carpeta, carpeta, "--chdir", carpeta]
+    for nombre, valor in (("HOME", "/tmp"), ("PATH", VENV + "/bin:/usr/bin:/bin"), ("LANG", "C.UTF-8"),
+                          ("USER", "worker"), ("LOGNAME", "worker"), ("PYTHONDONTWRITEBYTECODE", "1")):
+        orden += ["--setenv", nombre, valor]
+    return orden
+
+
+def limitar() -> None:
+    """Topes para que una prueba desbocada no tumbe la Pi: memoria, tiempo de CPU y tamaño de cada archivo."""
+    for que, tope in ((resource.RLIMIT_AS, 4 * GB), (resource.RLIMIT_CPU, 1200), (resource.RLIMIT_FSIZE, GB // 4),
+                      (resource.RLIMIT_CORE, 0)):
+        duro = resource.getrlimit(que)[1]
+        valor = tope if duro == resource.RLIM_INFINITY else min(tope, duro)
+        resource.setrlimit(que, (valor, valor))
+
+
+def main(argumentos: list) -> int:
+    carpeta = os.path.realpath(os.getcwd())
+    if not carpeta_valida(carpeta):
+        print("capataz-aislado: solo corre dentro de una carpeta de trabajo", file=sys.stderr)
+        return NO_SE_PUDO
+    orden = encierro(carpeta)
+    try:
+        # Antes de correr nada del proyecto: comprobar que el encierro funciona.
+        ok = subprocess.run([*orden, "--", "/usr/bin/true"], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    if not ok:
+        print("capataz-aislado: no pude crear el entorno aislado (bwrap); no corro las pruebas", file=sys.stderr)
+        return NO_SE_PUDO
+    limitar()
+    sys.stdout.flush()
+    os.execv(BWRAP, [*orden, "--", VENV + "/bin/python", "-B", "-m", "pytest", *argumentos])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

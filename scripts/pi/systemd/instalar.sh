@@ -17,9 +17,11 @@ install -d -m 755 -o revisor -g revisor /srv/revisor-trabajo
 install -d -m 700 /etc/capataz
 umask 077
 { printf 'OPENCODE_SERVER_PASSWORD=%s\n' "$(cat "$CLAVES/opencode_clave_worker")"
-  printf '%s\n' "OPENCODE_PERMISSION='{\"edit\":\"allow\",\"bash\":{\"*\":\"deny\",\"python -m pytest*\":\"allow\"},\"webfetch\":\"deny\",\"external_directory\":\"deny\"}'"
+  printf 'OPENCODE_DISABLE_PROJECT_CONFIG=1\n'   # que un repositorio no le cargue plugins ni configuracion
+  printf '%s\n' "OPENCODE_PERMISSION='{\"edit\":\"allow\",\"bash\":{\"*\":\"deny\",\"capataz-aislado*\":\"allow\"},\"webfetch\":\"deny\",\"external_directory\":\"deny\"}'"
 } > /etc/capataz/worker.env
 { printf 'OPENCODE_SERVER_PASSWORD=%s\n' "$(cat "$CLAVES/opencode_clave")"
+  printf 'OPENCODE_DISABLE_PROJECT_CONFIG=1\n'
   printf '%s\n' "OPENCODE_PERMISSION='{\"edit\":\"deny\",\"bash\":\"deny\",\"webfetch\":\"deny\",\"external_directory\":\"deny\"}'"
 } > /etc/capataz/revisor.env
 for u in opencode-worker.service opencode-revisor.service capataz-lote.service capataz-lote.path; do
