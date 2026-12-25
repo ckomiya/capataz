@@ -372,3 +372,21 @@ def test_sin_respuesta_de_la_maquina_se_dice():
     html = web_config.pagina(todas, {"alias": {}, "fichas": {}}, "ficha-prueba-laptop.toml", "t", catalogo={}).decode()
     assert "Sin datos de modelos: Laptop valtian no responde. Enciende el puente" in html
     assert "Ahora no hay otro modelo disponible" not in html
+
+
+def test_nombre_propio_del_agente_anadido(mundo, monkeypatch):
+    fichas, _, _ = mundo
+    catalogo = _catalogo_con(mundo, monkeypatch, {"opencode/nuevo-free", "opencode/deepseek-v4.1-flash-free"})
+    todas, nada = web_config.fichas(fichas), {"alias": {}, "fichas": {}}
+    base = "pi-opencode-worker-deepseek"
+    formulario = {"ficha": "ficha.toml", "agregar": f"worker:{base}", f"nuevo_modelo:worker:{base}": "opencode/nuevo-free",
+                  f"nuevo_nombre:worker:{base}": " EUCLIDES ", "confirmo": "1"}
+    assert f"name='nuevo_nombre:worker:{base}'" in web_config.pagina(todas, nada, "ficha.toml", "t",
+                                                                    catalogo=catalogo).decode()
+    nuevos = web_config.cambiar(nada, todas, formulario, catalogo)
+    nuevos["alias"]["pi|worker|opencode"] = "PITAGORAS"
+    agentes = {a["nombre"]: a.get("alias") for a in ajustes.aplicar(todas["ficha.toml"], "ficha.toml", nuevos)["agente"]}
+    assert agentes["pi-worker-extra1"] == "EUCLIDES" and agentes[base] == "PITAGORAS"
+    assert web_config.comprobar(fichas, nuevos) == ""
+    with pytest.raises(ValueError, match="nombre no válido"):
+        web_config.cambiar(nada, todas, {**formulario, f"nuevo_nombre:worker:{base}": "<b>x"}, catalogo)

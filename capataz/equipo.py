@@ -19,6 +19,7 @@ def equipo(ficha: Path) -> dict:
         raise ValueError(res.errores[0])
     datos = leer_toml(ficha, Resultado())
     sistemas = {m.get("nombre"): m.get("sistema") for m in datos.get("maquina", [])}
+    en_uso = {a.get("maquina") for a in datos.get("agente", []) if a.get("estado") == "activo"}
     roles = {}
     for rol in ("worker", "revisor"):
         roles[rol] = [{"nombre": a.get("nombre"), "alias": a.get("alias"), "herramienta": a.get("herramienta"),
@@ -26,8 +27,9 @@ def equipo(ficha: Path) -> dict:
                        "sistema": sistemas.get(a.get("maquina")), "estado": a.get("estado"),
                        **({"a_pedido": True} if a.get("a_pedido") else {})}
                       for a in datos.get("agente", []) if rol in a.get("roles", [])
-                      # un «a pedido» apagado (el de pago sin dar de alta) no es parte del equipo
-                      and not (a.get("a_pedido") and a.get("estado") != "activo")]
+                      # no son parte del equipo: un «a pedido» apagado (el de pago sin dar de alta) ni los de
+                      # una máquina que tiene todos sus agentes apagados
+                      and not (a.get("estado") != "activo" and (a.get("a_pedido") or a.get("maquina") not in en_uso))]
     return {"proyecto": datos["proyecto"]["nombre"],
             "actualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "roles": roles}
 

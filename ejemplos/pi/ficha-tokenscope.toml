@@ -24,6 +24,11 @@ disponibilidad = "siempre"
 # sigue el siguiente. Dos entradas con la misma «api» son el mismo servidor con otro modelo.
 # Los mismos agentes y modelos que ficha-monitor.toml (sin Kilo): si cambian allá, cambiarlos aquí.
 
+[[maquina]]
+nombre = "laptop"
+sistema = "windows"
+disponibilidad = "cuando el puente está abierto"
+
 [[agente]]
 nombre = "pi-opencode-worker-deepseek"
 alias = "MORBIUS"
@@ -119,6 +124,35 @@ estado = "activo"
 api = "http://127.0.0.1:4097"
 clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
 carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "1.19.6"
+modelo = "opencode/mimo-v2.6-flash-free"
+
+# La laptop (con el puente): apagados hasta que los actives en la web.
+[[agente]]
+nombre = "laptop-opencode-worker-deepseek"
+alias = "CÓNDOR"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "retirado"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+version_opencode = "1.19.6"
+modelo = "opencode/deepseek-v4.1-flash-free"
+
+[[agente]]
+nombre = "laptop-opencode-worker"
+alias = "CÓNDOR"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "retirado"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
 version_opencode = "1.19.6"
 modelo = "opencode/mimo-v2.6-flash-free"
 

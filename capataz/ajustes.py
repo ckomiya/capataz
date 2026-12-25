@@ -87,11 +87,15 @@ def aplicar(datos: dict, nombre_ficha: str, ajustes: dict) -> dict:
     modelos = [dict(m) for m in datos.get("modelo", []) if isinstance(m, dict)]
     proveedores: set = set()
     agentes = []
+    suyos = {n.get("nombre"): n["alias"] for n in propios.get("nuevos") or []
+             if isinstance(n, dict) and n.get("alias")}   # nombre propio de un añadido: manda sobre el de su grupo
     for original in [*lista, *_anadidos(lista, propios)]:
         a = dict(original)
         alias = ajustes["alias"].get(combinacion(a))
         if alias:
             a["alias"] = alias
+        if a.get("nombre") in suyos:
+            a["alias"] = suyos[a["nombre"]]
         elegido = elegidos.get(a.get("nombre"))
         if elegido and elegido != a.get("modelo"):
             if not isinstance(elegido, str) or not MODELO_VALIDO.fullmatch(elegido):

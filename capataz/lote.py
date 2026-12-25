@@ -9,6 +9,7 @@ repite sin contarlo como fallo, y una aprobación sin integrar se integra (la in
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -102,6 +103,7 @@ class Agente:
     a_pedido: bool = False       # solo trabaja si Chris lo elige, y solo en la tarea en curso
     limites: Limites | None = None  # tiempos propios como worker (un modelo local es mucho más lento)
     nota: str = ""               # qué saber antes de elegirlo «a pedido»
+    maquina: str | None = None   # dónde trabaja; la de otro dev solo se usa si está libre
 
 
 @dataclass
@@ -185,8 +187,39 @@ class Lote:
         self._fuera: dict = {"worker": {}, "revisor": {}}  # índice -> motivo; solo dura esta corrida
         self._renuevan: list[float] = []                   # horas de renovación de cupo vistas en esta corrida
         self._hasta: dict = {"worker": {}, "revisor": {}}  # índice -> hora en que ese agente recupera cupo
+        self._prestada: tuple | None = None                # (máquina de otro dev, su cerrojo) mientras se usa
 
     # --- respaldo entre máquinas ------------------------------------------
+    # Cada lote retiene la máquina de su dev mientras corre. Un respaldo en otra máquina solo se usa si nadie la
+    # tiene: su carpeta de trabajo es una sola.
+    def _ajena(self, a: Agente) -> bool:
+        return bool(self.cfg.turnos and self.cfg.dev and a.maquina and a.maquina != self.cfg.dev)
+
+    def _ocupada(self, a: Agente) -> bool:
+        if not self._ajena(a) or (self._prestada and self._prestada[0] == a.maquina):
+            return False
+        with self.cfg.turnos.intentar(f"maquina-{a.maquina}") as libre:
+            return not libre
+
+    def _tomar_maquina(self, a: Agente) -> bool:
+        """Reserva la máquina del agente si es de otro dev. False si la tiene otro lote."""
+        if self._prestada and self._prestada[0] == a.maquina:
+            return True
+        self._soltar_maquina()
+        if not self._ajena(a):
+            return True
+        cerrojo = self.cfg.turnos.intentar(f"maquina-{a.maquina}")
+        if not cerrojo.__enter__():
+            cerrojo.__exit__(None, None, None)
+            return False
+        self._prestada = (a.maquina, cerrojo)
+        return True
+
+    def _soltar_maquina(self) -> None:
+        if self._prestada:
+            self._prestada[1].__exit__(None, None, None)
+            self._prestada = None
+
     def _agente(self, quien: str) -> Agente:
         """El primero que no se haya descartado (si no queda ninguno, el último): el elegido por Telegram y
         después los demás, en el orden de la ficha. Los «a pedido» solo cuando se pidieron para esta tarea."""
@@ -197,7 +230,9 @@ class Lote:
                 return a
         elegido = (self.p.estado.get("elegido") or {}).get(quien)
         orden = sorted((i for i, a in enumerate(lista) if not a.a_pedido), key=lambda i: lista[i].nombre != elegido)
-        return lista[next((i for i in orden if i not in self._fuera[quien]), orden[-1])]
+        sanos = [i for i in orden if i not in self._fuera[quien]]
+        libres = [i for i in sanos if quien != "worker" or not self._ocupada(lista[i])]
+        return lista[(libres or sanos or orden[-1:])[0]]
 
     def _cambiar(self, quien: str, tarea: TareaLote, motivo: str, por_cupo: bool = False,
                  renueva: float | None = None, caido: bool = False) -> bool:
@@ -215,7 +250,8 @@ class Lote:
                     self._fuera[quien].setdefault(i, "sin_conexion")
         if actual.a_pedido:
             self.p.estado["pedido"].pop(quien, None)
-        if all(i in self._fuera[quien] for i, a in enumerate(lista) if not a.a_pedido):
+        if all(i in self._fuera[quien] or (quien == "worker" and self._ocupada(a))
+               for i, a in enumerate(lista) if not a.a_pedido):
             return False
         nuevo = self._agente(quien)
         self.p.estado[f"agente_{quien}"] = nuevo.nombre
@@ -317,10 +353,15 @@ class Lote:
     # --- avisos y decisiones por Telegram (paso 6e) -------------------------------------------------------
     def ejecutar(self) -> str:
         """Como `correr`, pero si el cupo se agota pregunta qué hacer y, si Chris elige otro modelo, sigue."""
-        while True:
-            resultado = self.correr()
-            if resultado != "pausado" or self._decidir_pausa() != "reintentar":
-                return resultado
+        c = self.cfg
+        propia = contextlib.nullcontext()
+        if c.turnos and c.dev:  # si otro lote está usando esta máquina de respaldo, se espera a que termine su tarea
+            propia = c.turnos.cerrojo(f"maquina-{c.dev}", lambda: self.p.anotar("maquina_espera", maquina=c.dev))
+        with propia:
+            while True:
+                resultado = self.correr()
+                if resultado != "pausado" or self._decidir_pausa() != "reintentar":
+                    return resultado
 
     def _avisar(self, texto: str) -> None:
         if self.cfg.avisos is None:
@@ -435,7 +476,7 @@ class Lote:
             alias = a.etiqueta.split(",")[0] if a.etiqueta and "," in a.etiqueta else a.nombre
             modelo = a.modelo.split("/")[-1].removesuffix(":free").removesuffix("-free")
             nombres[f"agente{i}"] = f"{alias} · {modelo}"
-            if a.nombre == ocupado:
+            if a.nombre == ocupado or (quien == "worker" and self._ocupada(a)):
                 estado = "en uso por otro lote"
             elif self._fuera[quien].get(i) == "cupo":
                 hasta = self._hasta[quien].get(i)
@@ -508,6 +549,12 @@ class Lote:
         return True
 
     def _tarea(self, tarea: TareaLote, t: dict) -> str:
+        try:
+            return self._intentos(tarea, t)
+        finally:
+            self._soltar_maquina()
+
+    def _intentos(self, tarea: TareaLote, t: dict) -> str:
         c = self.cfg
         while len(t["fallos"]) < c.fallos_para_escalar:
             intento = len(t["fallos"]) + 1
@@ -519,6 +566,10 @@ class Lote:
                     return self._pausar(tarea, t, "worker", "la sesión anterior del worker sigue ocupada o no se pudo "
                                         "comprobar; no se toca su carpeta hasta que quede quieta", "pausa_sesion_vieja")
             ag = self._agente("worker")
+            if not self._tomar_maquina(ag):
+                t["estado"] = PENDIENTE
+                return self._pausar(tarea, t, "worker", f"la máquina «{ag.maquina}» tiene otro lote y no queda otro "
+                                    "agente")
             modelo = ag.modelo or self._modelo_worker()
             t["estado"], t["intentos"], t["modelo_worker"] = EN_CURSO, intento, modelo
             t["agente_worker"] = ag.nombre
