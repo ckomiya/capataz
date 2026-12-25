@@ -48,7 +48,7 @@ api = "http://127.0.0.1:4096"
 clave_api_archivo = "~/.config/capataz/opencode_clave_worker"   # clave propia: el worker no debe conocer la del revisor
 carpeta_trabajo = "/srv/trabajo-worker"
 version_opencode = "1.19.6"
-modelo = "opencode/subq-savant-1.4-free"
+modelo = "opencode/mimo-v2.6-flash-free"
 
 # Modelo local «a pedido»: solo sale en «Elegir agente» de Telegram y hace la tarea en curso. Es muy lento, por eso
 # tiene sus propios límites. Antes, una vez: sudo sh scripts/pi/alta_modelo_local.sh
@@ -105,7 +105,7 @@ api = "http://127.0.0.1:4097"
 clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la clave
 carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
-modelo = "opencode/subq-savant-1.4-free"
+modelo = "opencode/mimo-v2.6-flash-free"
 
 [[modelo]]
 id = "llamacpp/qwen3-4b"
@@ -121,6 +121,15 @@ gratuito = true
 aprobado = true
 roles = ["worker", "revisor"]
 
+[[modelo]]
+id = "opencode/mimo-v2.6-flash-free"
+grupo_cupo = "zen-gratis-2"
+gratuito = true
+aprobado = true
+roles = ["revisor", "worker"]
+
+# Retirado de los gratuitos (dic 2026): sin agente que lo use. Se deja la entrada para que un lote que
+# se lanzó antes, y lo nombra como respaldo, todavía se pueda reanudar.
 [[modelo]]
 id = "opencode/subq-savant-1.4-free"
 grupo_cupo = "zen-gratis-2"

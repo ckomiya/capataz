@@ -159,7 +159,7 @@ def test_la_ficha_con_puente_es_valida_y_un_respaldo_sin_clave_se_salta(tmp_path
     (carpeta / "puente_clave").chmod(0o600)
     agentes = _agentes(ficha, ["pi-opencode-worker", "laptop-worker"])
     assert agentes[0].transporte is None and agentes[1].transporte is not None
-    assert [a.etiqueta for a in agentes] == ["MORBIUS, OpenCode de la Pi (subq-savant-1.4)",
+    assert [a.etiqueta for a in agentes] == ["MORBIUS, OpenCode de la Pi (mimo-v2.6-flash)",
                                           "OpenCode de la laptop (subq-savant-1.4)"]
 
 
