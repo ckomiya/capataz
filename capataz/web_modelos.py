@@ -7,11 +7,13 @@ que cumple el servicio capataz-examen (ver examen.py).
 from __future__ import annotations
 
 import datetime
+import json
+import time
 import tomllib
 from html import escape
 from pathlib import Path
 
-from . import ajustes, equipos, examen, sugerencia
+from . import ajustes, consumo, equipos, examen, sugerencia
 from .web_config import ORIGENES, _aviso, _documento, _lotes_de, _menu, _modelo_corto, _salir
 
 SIN_DATOS = "sin datos"
@@ -156,14 +158,41 @@ def avisos_en_uso(todas: dict, actuales: dict, bolsas: dict) -> list[str]:
     return res
 
 
+def _consumo(archivo: Path) -> str:
+    """Los pedidos gratuitos de hoy en OpenRouter; el día cambia a medianoche UTC (19:00 en Lima)."""
+    try:
+        datos = json.loads(Path(archivo).read_text(encoding="utf-8"))
+        usados, limite, hora = int(datos["usados"]), int(datos["limite"]), float(datos["hora"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return f"Consumo de hoy: {SIN_DATOS}."
+    if int(hora // 86400) != int(time.time() // 86400):
+        return f"Consumo de hoy: {SIN_DATOS}."
+    return f"Hoy: {usados} de {limite} pedidos gratuitos (dato de las {time.strftime('%H:%M', time.localtime(hora))})."
+
+
+def _marcha(casa: Path) -> str:
+    texto = examen.en_curso(casa)
+    if not texto:
+        return ""
+    res = [f"<meta http-equiv=refresh content=10>{_aviso(texto)}"]
+    a = examen.avance(casa)
+    if a:
+        falta = f", quedan unos {a['quedan_min']} min" if a["quedan_min"] else ""
+        res.append(f"<progress max={a['total']} value={a['hechas']} style='width:100%'></progress>"
+                   f"<p class=suave>{a['hechas']} de {a['total']} pruebas hechas{falta}.</p>")
+    return "".join(res)
+
+
 def _bolsa(clave: str, modelos: list[str], bolsas: dict, usos: dict, posibles: dict,
-           hechos: dict) -> str:
+           hechos: dict, cuenta: Path) -> str:
     nombre, datos = _datos_bolsa(clave, modelos, bolsas)
     seguridad = SEGURIDAD.get(_texto(datos.get("seguridad")), SIN_DATOS)
     fuente = _texto(datos.get("fuente"))
     enlace = (f" <a href='{escape(fuente)}' rel=noreferrer>Fuente</a>" if fuente.startswith("https://") else "")
     res = [f"<div class=entrada><div class=cabeza><b>Bolsa {escape(nombre)}</b><span class=marca>{seguridad}</span></div>",
            f"<div class=suave>{escape(_texto(datos.get('cuota')) or 'Cuota: ' + SIN_DATOS)}{enlace}</div>"]
+    if clave == "openrouter":
+        res.append(f"<div><b>{escape(_consumo(cuenta))}</b></div>")
     for m in modelos:
         privacidad = (_texto(bolsas["modelos"].get(m, {}).get("privacidad")) or _texto(datos.get("privacidad")))
         uso = f"<div class=suave>En uso: {escape(', '.join(usos[m]))}</div>" if m in usos else ""
@@ -175,11 +204,12 @@ def _bolsa(clave: str, modelos: list[str], bolsas: dict, usos: dict, posibles: d
 
 
 def pagina(carpeta: Path, todas: dict, actuales: dict, catalogo: dict, tema: str = "auto",
-           hoy: datetime.date | None = None, casa: Path | None = None, token: str = "", aviso: str = "") -> bytes:
+           hoy: datetime.date | None = None, casa: Path | None = None, token: str = "", aviso: str = "",
+           cuenta: Path = consumo.ARCHIVO) -> bytes:
     bolsas = leer_bolsas(carpeta)
     casa = Path(casa) if casa else Path.home()
     marcha = examen.en_curso(casa)
-    estado = (f"<meta http-equiv=refresh content=10>{_aviso(marcha)}" if marcha else _aviso(examen.mensaje(casa)))
+    estado = _marcha(casa) if marcha else _aviso(examen.mensaje(casa))
     partes = [_menu(todas, "", "/modelos"), _aviso(aviso), estado, _aviso(bolsas["aviso"]),
               f"<p class=suave>{escape(_revisado(bolsas['revisado'], hoy or datetime.date.today()))}</p>"]
     lista = ofrecidos(todas, catalogo)
@@ -195,12 +225,15 @@ def pagina(carpeta: Path, todas: dict, actuales: dict, catalogo: dict, tema: str
         if grupos:
             partes.append(_sugerencia(sorted(m for ms in grupos.values() for m in ms), hechos, bolsas))
         partes.append(f"<form method=post action=/examinar><input type=hidden name=token value='{escape(token)}'>")
-        partes += [_bolsa(p, ms, bolsas, usos, posibles, hechos) for p, ms in grupos.items()]
+        partes += [_bolsa(p, ms, bolsas, usos, posibles, hechos, cuenta) for p, ms in grupos.items()]
         partes.append("<p class=acciones>" + "".join(
             f"<label><input type=checkbox name=tipo_{t} checked> Examen de {t}</label>" for t in examen.TIPOS)
-            + f"</p><p class=acciones><button class=primario{' disabled' if marcha else ''}>Examinar marcados</button></p>"
-            f"<p class=suave>Hasta {examen.MAX_MODELOS} modelos por vez. Tarda varios minutos y gasta cupo. No corre si "
-            "hay un lote en marcha.</p></form>")
+            + "</p><p class=acciones>"
+            f"<button class=primario{' disabled' if marcha else ''}>Examinar marcados</button> "
+            f"<button name=todo value=1{' disabled' if marcha else ''}>Examinar todo</button></p>"
+            f"<p class=suave>«Examinar marcados» admite hasta {examen.MAX_MODELOS} modelos. «Examinar todo» salta lo que "
+            "hoy ya tiene resultado. Cuenta unos minutos por modelo; gasta cupo y no corre si hay un lote en marcha."
+            "</p></form>")
         if not grupos:
             partes.append("<p>Los servidores no ofrecen hoy ningún modelo gratuito.</p>")
         partes.append("<p class=suave>Si la cuota de una bolsa se agota, caen todos sus modelos a la vez. "

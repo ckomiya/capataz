@@ -1,0 +1,19 @@
+[Unit]
+Description=capataz: cuántos pedidos gratuitos de OpenRouter van hoy
+ConditionPathExists=/etc/capataz/openrouter-revisor.env
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# systemd lee la clave como root; el programa corre con su propio usuario sin permisos y el archivo que corre es de root
+EnvironmentFile=/etc/capataz/openrouter-revisor.env
+User=capataz-consumo
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+RuntimeDirectory=capataz-consumo
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/capataz-consumo/consumo.py
