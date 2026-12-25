@@ -379,6 +379,10 @@ Reglas entre lotes (sin IA; las aplica el botón, no la orden a mano):
 
 La fusión se reconoce por el commit de «Merge pull request» de GitHub. Con «Squash and merge» seguiría como sin fusionar.
 
+## Modelos gratuitos y bolsas de cuota
+
+La sección «Modelos» de la web muestra los modelos gratuitos que ofrecen hoy los servidores, agrupados por la cuota que comparten, con su privacidad y quién los usa. Las cuotas salen de `ejemplos/pi/bolsas.toml`; para actualizarlo, en Claude Code dentro de este repositorio: `/capataz-modelos` (abre un PR).
+
 ## Planificar un lote con `/capataz-planificar`
 
 La skill de `skills/capataz-planificar/SKILL.md` se copia a `.claude/skills/capataz-planificar/SKILL.md` de cada proyecto (la fuente es esta: si cambia, se vuelve a copiar). En Claude Code, dentro del proyecto: `/capataz-planificar` y lo que quieres. En OpenCode: `@capataz-planificar`. Pide el formato a `capataz analista pedido`, valida el lote y abre el PR; no programa, no elige agentes y no lanza nada. Solo se usa cuando la llamas.
