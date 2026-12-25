@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import ajustes, equipos
 from .ficha import validar_ficha
+from .lote import mismo_modelo
 from .web_config import (SUBIR, _aviso, _documento, _etiqueta, _lotes_de, _menu, _modelo_corto, _salir,
                          fichas, nombre_maquina, opciones_de_modelo)
 
@@ -209,6 +210,13 @@ def comprobar(carpeta: Path, nuevos: dict) -> str:
             except ValueError as e:
                 return f"{w['nombre']}: {e}"
             antes = validar_ficha(Path(carpeta) / usada, sin).errores
+            permitidos = [r for r in modelo["revisores"] if r["id"] not in p["excluidos"]]
+            miembros = next(x for x in modelo["workers"] if x["nombre"] == w["nombre"])["miembros"]
+            solo = next((m["modelo"] for m in miembros
+                         if all(mismo_modelo(m["modelo"], r["modelo"]) for r in permitidos)), None)
+            if solo:
+                return (f"{p['nombre']}: ningún revisor con otro modelo puede revisar lo que programe {w['nombre']} "
+                        f"con {solo}")
             errores = [e for e in validar_ficha(Path(carpeta) / usada, lote).errores if e not in antes]
             if errores:
                 return f"{p['nombre']} con {w['nombre']}: {errores[0]}"
@@ -305,7 +313,7 @@ def pagina_revisores(todas: dict, actuales: dict, token: str, catalogo: dict, av
     enviado = enviado or {}
     revisores = equipos.modelo_de(todas, actuales)["revisores"]
     partes = [_aviso(aviso), _menu(todas, "", "/revisores"),
-              "<p class=suave>Un solo equipo para todos los proyectos. Si el primero no puede, revisa el siguiente.</p>",
+              "<p class=suave>Un solo equipo para todos los proyectos. Cada uno atiende un lote a la vez: se llama al primero libre de la lista.</p>",
               _formulario("/revisores", token), "<div class=lote>"]
     for i, r in enumerate(revisores):
         ident = escape(r["id"])

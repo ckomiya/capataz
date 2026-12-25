@@ -3,9 +3,10 @@ import json
 import re
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 from capataz import repo, servicio
-from capataz.lote import Pizarra
+from capataz.lote import Agente, Config, Lote, Pizarra, ventanilla
 from capataz.turnos import Turnos
 
 from test_avisos import preguntar, tg, toque  # noqa: F401
@@ -120,3 +121,43 @@ def test_se_sabe_que_agente_esta_usando_otro_lote(tmp_path):
         assert turnos.en_uso_por_otro("revisor", mia) == "argos"
         assert turnos.en_uso_por_otro("revisor", otra) is None
     assert turnos.en_uso_por_otro("revisor", mia) is None
+
+
+def lote_con_revisores(tmp_path, *modelos, **extra):
+    """Un lote sin tareas, con un revisor por modelo (todos en el mismo servidor) y turnos de verdad."""
+    revisores = [Agente(f"r{i}", object(), modelo=m, servidor="http://127.0.0.1:4097") for i, m in enumerate(modelos)]
+    cfg = Config(repo=tmp_path, trabajo=tmp_path / "w", worker=object(), revisor=object(), modelo_worker="opencode/w",
+                 modelos_revisor=[], revisores=revisores, turnos=Turnos(tmp_path / "turnos"), **extra)
+    return Lote(cfg, "L-001", "", [], Pizarra(tmp_path / f"pz-{len(list(tmp_path.glob('pz-*')))}"))
+
+
+def test_cada_lote_toma_el_primer_revisor_libre(tmp_path):
+    uno, dos = lote_con_revisores(tmp_path, "x/a", "x/b"), lote_con_revisores(tmp_path, "x/a", "x/b")
+    tarea = SimpleNamespace(id="T1")
+    with uno._turno_revisor(tarea) as primero:
+        with dos._turno_revisor(tarea) as segundo:
+            assert (primero.nombre, segundo.nombre) == ("r0", "r1")
+    with dos._turno_revisor(tarea) as libre:
+        assert libre.nombre == "r0"
+
+
+def test_con_todos_ocupados_espera_al_que_se_libere(tmp_path):
+    turnos, soltar = Turnos(tmp_path / "turnos"), []
+    lote = lote_con_revisores(tmp_path, "x/a", dormir=lambda s: soltar.pop().__exit__(None, None, None))
+    ocupado = turnos.cerrojo(ventanilla(lote.agentes["revisor"][0]))
+    ocupado.__enter__()
+    soltar.append(ocupado)
+    with lote._turno_revisor(SimpleNamespace(id="T1")) as ag:
+        assert ag.nombre == "r0" and not soltar
+    assert "turno_revisor_espera" in lote.p.ruta_registro.read_text(encoding="utf-8")
+
+
+def test_no_revisa_el_mismo_modelo_que_programo_si_hay_otro(tmp_path):
+    lote = lote_con_revisores(tmp_path, "opencode/deepseek-free", "x/otro")
+    lote._programo = "deepseek/deepseek"
+    assert lote._agente("revisor").nombre == "r1"
+    lote.p.estado = {"elegido": {"revisor": "r0"}}   # lo que Chris elige manda
+    assert lote._agente("revisor").nombre == "r0"
+    solo = lote_con_revisores(tmp_path, "x/a")
+    solo._programo = "x/a"
+    assert solo._agente("revisor").nombre == "r0"
