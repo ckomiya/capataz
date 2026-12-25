@@ -1,7 +1,9 @@
 """Etapa 1: workers y revisores sacados de las fichas y ajustes de hoy."""
 from pathlib import Path
 
-from capataz import equipos, web_config
+import pytest
+
+from capataz import ajustes, equipos, web_config
 from capataz.cli import main
 
 VACIOS = {"alias": {}, "fichas": {}}
@@ -64,3 +66,33 @@ def test_las_fichas_del_repositorio_se_convierten(capsys, monkeypatch, tmp_path)
     assert main(["equipos"]) == 0
     salida = capsys.readouterr().out
     assert "WORKERS" in salida and "REVISORES" in salida and "gastos-exp" in salida
+
+
+def test_un_worker_con_menos_respaldos_se_une_al_completo():
+    m = equipos.convertir({"ficha.toml": _ficha("uno", PI, LAPTOP, REV), "ficha-dos.toml": _ficha("dos", PI, REV)},
+                          VACIOS)
+    assert m["proyectos"]["ficha-dos.toml"]["workers"] == m["proyectos"]["ficha.toml"]["workers"][:1]
+    assert [w["nombre"] for w in m["workers"]] == ["UNO", "DOS"]
+
+
+def test_lanzar_con_un_worker_pone_sus_agentes_en_orden_y_con_su_nombre():
+    fichas = {"ficha.toml": _ficha("uno", PI, LAPTOP, REV), "ficha-dos.toml": _ficha("dos", PI, REV2)}
+    usada, maquina, lote = equipos.para_lote(fichas, VACIOS, "ficha.toml", "DOS")
+    assert (usada, maquina) == ("ficha.toml", "laptop")
+    agentes = ajustes.aplicar(fichas[usada], usada, lote)["agente"]
+    activos = [(a["nombre"], a["alias"]) for a in agentes if a["estado"] == "activo"]
+    assert activos == [("lap-w", "DOS"), ("pi-w", "DOS"), ("rev-a", "JUEZ")]   # sin el revisor de otro proyecto
+
+
+def test_el_worker_unido_completa_lo_que_la_ficha_no_tenia():
+    otro = _agente("lap-apagado", "laptop", "worker", "opencode/x-free", "DOS") | {"estado": "retirado"}
+    fichas = {"ficha.toml": _ficha("uno", PI, LAPTOP, REV), "ficha-dos.toml": _ficha("dos", PI, otro, REV)}
+    usada, maquina, lote = equipos.para_lote(fichas, VACIOS, "ficha-dos.toml", "UNO")
+    activos = [a for a in ajustes.aplicar(fichas[usada], usada, lote)["agente"] if a["estado"] == "activo"]
+    assert [(a["maquina"], a["modelo"]) for a in activos] == \
+        [("pi", "opencode/a-free"), ("laptop", "opencode/b-free"), ("pi", "opencode/a-free")]
+
+
+def test_un_worker_que_no_es_del_proyecto_no_se_lanza():
+    with pytest.raises(ValueError, match="NADIE"):
+        equipos.para_lote({"ficha.toml": _ficha("uno", PI, REV)}, VACIOS, "ficha.toml", "NADIE")

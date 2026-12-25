@@ -472,8 +472,10 @@ class Lote:
         c, lista = self.cfg, self.agentes[quien]
         ocupado = c.turnos.en_uso_por_otro(quien, self.p.carpeta) if c.turnos else None
         nombres, lineas = {}, []
+        cortos = [a.etiqueta.split(",")[0] if a.etiqueta and "," in a.etiqueta else a.nombre for a in lista]
+        claves = [(n, a.modelo) for n, a in zip(cortos, lista)]
         for i, a in enumerate(lista):
-            alias = a.etiqueta.split(",")[0] if a.etiqueta and "," in a.etiqueta else a.nombre
+            alias = cortos[i] + (f" ({a.maquina})" if claves.count(claves[i]) > 1 and a.maquina else "")
             modelo = a.modelo.split("/")[-1].removesuffix(":free").removesuffix("-free")
             nombres[f"agente{i}"] = f"{alias} · {modelo}"
             if a.nombre == ocupado or (quien == "worker" and self._ocupada(a)):

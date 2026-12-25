@@ -84,7 +84,7 @@ El alta crea el usuario `monitor`, que solo puede leer esa carpeta. Las pizarras
 
 Mientras un agente OpenCode o Kilo trabaja, la pizarra tiene además `actividad.json`: `hora`, `tarea`, `quien` (worker o revisor), `agente`, `accion`, `archivo` (o `null`) y `pasos`. Solo metadatos (nunca texto, código ni comandos); se borra al terminar el turno del agente y no se sube a GitHub.
 
-`python3 -m capataz equipos` muestra los workers y el equipo de revisores que salen de las fichas y los ajustes de hoy. Por ahora solo los muestra: el lanzamiento no cambia.
+`python3 -m capataz equipos` muestra los workers y el equipo de revisores que salen de las fichas y los ajustes de hoy. Para lanzar con uno de ellos: `WORKER=NOMBRE sh ~/capataz/scripts/pi/lanzar.sh PIZARRA L-001`, o «Lotes» en la web. La máquina del lote es la de su principal.
 
 Cada lanzamiento deja además `equipo-<proyecto>.json` junto a la pizarra, con los agentes de la ficha y su orden, para el monitor. Tras cambiar la ficha se puede actualizar sin lanzar: `python3 -m capataz equipo --ficha ejemplos/pi/ficha-monitor.toml --destino /srv/pizarras`.
 

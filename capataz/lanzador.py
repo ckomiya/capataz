@@ -52,11 +52,11 @@ def _escribir_json(ruta: Path, datos) -> None:
     os.replace(temporal, ruta)
 
 
-def pedir(casa: Path, accion: str, ficha: str, lote: str, dev: str = "") -> None:
+def pedir(casa: Path, accion: str, ficha: str, lote: str, worker: str = "") -> None:
     """Lo único que hace la web: dejar la solicitud."""
     nombre = f"{int(time.time())}-{secrets.token_hex(4)}.json"
     _escribir_json(carpeta(casa) / "solicitudes" / nombre,
-                   {"accion": accion, "ficha": ficha, "lote": lote, "dev": dev, "hora": time.time()})
+                   {"accion": accion, "ficha": ficha, "lote": lote, "worker": worker, "hora": time.time()})
 
 
 def solicitudes(casa: Path) -> list[Path]:
@@ -224,6 +224,13 @@ def _fichas(carpeta_fichas: Path) -> dict[str, dict]:
     return {n: ajustes.aplicar(d, n, actuales) for n, d in fichas(carpeta_fichas).items()}
 
 
+def _workers(carpeta_fichas: Path, ficha: str) -> list[dict]:
+    """Los workers del proyecto, para elegir al lanzar: nombre y máquina de su principal."""
+    from . import equipos  # aquí: equipos usa este módulo
+    return [{"nombre": w["nombre"], "maquina": w["maquina"]}
+            for w in equipos.workers_de(fichas(carpeta_fichas), ajustes.leer(), ficha)]
+
+
 def modelos_del_servidor(ruta_ficha: Path, agente: str) -> set[str] | None:
     """Lo que ofrece hoy el servidor de ese agente; None si no se pudo preguntar (sin datos, no «no disponible»)."""
     try:
@@ -256,6 +263,8 @@ def refrescar(carpeta_fichas: Path, casa: Path, traer_antes: bool = True) -> Non
     anterior = _leer_json(carpeta(casa) / "catalogo.json", {})
     todas = _fichas(carpeta_fichas)
     proyectos = {n: proyecto_de(d, casa, traer_antes, fichas_por_maquina(todas, n)) for n, d in todas.items()}
+    for n in proyectos:
+        proyectos[n]["workers"] = _workers(carpeta_fichas, n)
     vistos: dict = {}
     crudas = fichas(carpeta_fichas)   # sin ajustes: sus servidores, aunque el agente esté quitado del proyecto
     for n, d in crudas.items():
@@ -274,15 +283,14 @@ def refrescar(carpeta_fichas: Path, casa: Path, traer_antes: bool = True) -> Non
 def cumplir(solicitud: dict, carpeta_fichas: Path, casa: Path, pizarras: Path, correr=subprocess.run) -> str:
     """Lo que se le muestra a Chris. Nada de la solicitud llega a la orden sin estar en las fichas y en el lote."""
     accion, nombre, ident = (str(solicitud.get(k, "")) for k in ("accion", "ficha", "lote"))
-    dev = str(solicitud.get("dev", ""))
+    elegido = str(solicitud.get("worker", ""))
     if time.time() - float(solicitud.get("hora") or 0) > VIGENCIA_S:
         return f"La solicitud de {ident[:40]} era vieja y no se cumplió. Vuelve a pedirla."
     todas = _fichas(carpeta_fichas)
     datos = todas.get(nombre)
     if datos is None or not RE_LOTE.fullmatch(ident):
         return "Solicitud no válida."
-    por_maquina = fichas_por_maquina(todas, nombre)
-    proyecto = proyecto_de(datos, casa, maquinas=por_maquina)
+    proyecto = proyecto_de(datos, casa, maquinas=fichas_por_maquina(todas, nombre))
     lote = next((x for x in proyecto["lotes"] if x["id"] == ident), None)
     if lote is None:
         return f"{ident} no está en la rama principal de {proyecto['proyecto']}."
@@ -301,22 +309,25 @@ def cumplir(solicitud: dict, carpeta_fichas: Path, casa: Path, pizarras: Path, c
         return f"No se lanzó {ident}: está {lote['estado']}."
     if lote["bloqueo"]:
         return f"No se lanzó {ident}. {lote['bloqueo']}"
-    if dev not in proyecto["maquinas"]:
-        return f"No se lanzó {ident}: ese proyecto no tiene worker activo en esa máquina."
+    worker = next((w for w in _workers(carpeta_fichas, nombre) if w["nombre"] == elegido), None)
+    if worker is None:
+        return f"No se lanzó {ident}: ese proyecto no tiene ese worker."
+    dev = str(worker["maquina"])
     if dev in proyecto["ocupadas"]:
-        return f"No se lanzó {ident}: {nombre_maquina(dev)} ya tiene el lote {proyecto['ocupadas'][dev]}."
+        return (f"No se lanzó {ident}: {elegido} está ocupado, {nombre_maquina(dev)} ya tiene el lote "
+                f"{proyecto['ocupadas'][dev]}.")
     raiz = Path(__file__).resolve().parent.parent
-    ficha = os.path.relpath(Path(carpeta_fichas) / por_maquina[dev], raiz)
+    ficha = os.path.relpath(Path(carpeta_fichas) / nombre, raiz)
     try:
         r = correr(["sh", str(raiz / "scripts" / "pi" / "lanzar.sh"), str(Path(pizarras) / f"{repo}-{ident}"), ident],
-                   cwd=str(raiz), env={**os.environ, "FICHA": ficha, "DEV": dev, "SUBIR": "1"},
+                   cwd=str(raiz), env={**os.environ, "FICHA": ficha, "WORKER": elegido, "SUBIR": "1"},
                    capture_output=True, check=False, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as e:
         return f"No se pudo lanzar {ident} ({e.__class__.__name__})."
     if r.returncode:
         salida = (r.stdout + r.stderr).decode("utf-8", "replace").strip().splitlines()
         return f"No se lanzó {ident}: {salida[-1][:300] if salida else 'lanzar.sh falló'}"
-    return f"{ident} lanzado en {nombre_maquina(dev)}. Míralo en el monitor."
+    return f"{ident} lanzado con {elegido}. Míralo en el monitor."
 
 
 def atender_una(ruta: Path, carpeta_fichas: Path, casa: Path, pizarras: Path, correr=subprocess.run) -> str:
