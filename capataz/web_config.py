@@ -112,10 +112,25 @@ def cambiar_nombres(actuales: dict, todas: dict[str, dict], formulario: dict[str
     return nuevos
 
 
-def opciones_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str) -> dict[str, str]:
+MAX_ANADIDOS = 6
+
+
+def _nuevos_de(ajustes_: dict, nombre: str) -> list[dict]:
+    return list((ajustes_["fichas"].get(nombre) or {}).get("nuevos") or [])
+
+
+def _base_para_copiar(fila: list[dict], de_la_ficha: set[str]) -> dict | None:
+    """El agente de la ficha, con OpenCode, cuyo servidor usará el añadido: mejor uno activo."""
+    sirven = [a for a in fila if a["nombre"] in de_la_ficha and a.get("herramienta") == "opencode"]
+    return min(sirven, key=lambda a: ("activo", "a_pedido", "apagado").index(_uso(a)), default=None)
+
+
+def opciones_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str,
+                       base: str | None = None) -> dict[str, str]:
     """{modelo: marca} de lo que se puede elegir para un agente: gratuitos, los de pago dados de alta y los de la
     ficha, siempre entre lo que ofrece hoy su servidor. Vacío si no hay datos del servidor."""
-    ofrecidos = ((_lotes_de(catalogo, nombre) or {}).get("modelos") or {}).get(agente["nombre"]) or []
+    listas = (_lotes_de(catalogo, nombre) or {}).get("modelos") or {}
+    ofrecidos = listas.get(agente["nombre"]) or listas.get(base) or []   # recién añadido: la lista de su base
     pagados = set(catalogo.get("de_pago") or [])
     probados = {m.get("id") for m in datos.get("modelo", [])
                 if m.get("aprobado") is True and set(agente.get("roles", [])) <= set(m.get("roles") or [])}
@@ -147,7 +162,10 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str], 
             if uso != _uso(a):
                 usos[a["nombre"]] = uso
     elegidos = dict((actuales["fichas"].get(nombre) or {}).get("modelo") or {})
+    anadidos = _nuevos_de(actuales, nombre)
+    bases = {n["nombre"]: n["base"] for n in anadidos}
     originales = {a["nombre"]: a.get("modelo") for a in todas[nombre]["agente"]}
+    originales.update({n: originales.get(b) for n, b in bases.items()})
     for a in vista:
         modelo = formulario.get(f"modelo:{a['nombre']}")
         if modelo is None or modelo == a.get("modelo"):
@@ -155,7 +173,7 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str], 
         if modelo == originales.get(a["nombre"]):
             elegidos.pop(a["nombre"], None)
             continue
-        opciones = opciones_de_modelo(todas[nombre], a, catalogo or {}, nombre)
+        opciones = opciones_de_modelo(todas[nombre], a, catalogo or {}, nombre, bases.get(a["nombre"]))
         if modelo not in opciones:
             raise ValueError("ese modelo no se puede elegir ahora")
         if opciones[modelo] and "confirmo" not in formulario:
@@ -172,8 +190,45 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str], 
             x, y = orden.index(nombres[i]), orden.index(nombres[j])
             orden[x], orden[y] = orden[y], orden[x]
     cambio_orden = orden != [a["nombre"] for a in vista] or (actuales["fichas"].get(nombre) or {}).get("orden")
+    if "agregar" in formulario:
+        base = formulario["agregar"]
+        de_la_ficha = {a["nombre"] for a in todas[nombre]["agente"]}
+        rol, _, base = base.partition(":")
+        agente = next((a for a in vista if a["nombre"] == base and base in de_la_ficha and rol in a.get("roles", [])), None)
+        if agente is None or rol not in NOMBRES_ROL or agente.get("herramienta") != "opencode":
+            raise ValueError("no se puede añadir un agente ahí")
+        if len(anadidos) >= MAX_ANADIDOS:
+            raise ValueError(f"ya hay {MAX_ANADIDOS} agentes añadidos: quita alguno")
+        modelo = formulario.get(f"nuevo_modelo:{rol}:{base}", "")
+        opciones = opciones_de_modelo(todas[nombre], {**agente, "roles": [rol]}, catalogo or {}, nombre)
+        if modelo not in opciones:
+            raise ValueError("elige un modelo de la lista")
+        if opciones[modelo] and "confirmo" not in formulario:
+            raise ValueError(f"{modelo} es {opciones[modelo]}: marca la casilla de confirmación y pulsa otra vez")
+        if any(a.get("modelo") == modelo and a.get("maquina") == agente.get("maquina") and rol in a.get("roles", [])
+               for a in vista):
+            raise ValueError("ya hay un agente con ese modelo ahí")
+        uso = formulario.get(f"nuevo_uso:{rol}:{base}", "activo")
+        if uso not in (("activo", "a_pedido") if rol == "worker" else ("activo",)):
+            raise ValueError("uso no válido")
+        ocupados, n = {a["nombre"] for a in vista} | de_la_ficha, 1
+        while (nuevo := f"{agente.get('maquina')}-{rol}-extra{n}") in ocupados:
+            n += 1
+        anadidos.append({"nombre": nuevo, "base": base, "rol": rol})
+        elegidos[nuevo], usos[nuevo] = modelo, uso
+    if "quitar" in formulario:
+        fuera = formulario["quitar"]
+        if fuera not in bases:
+            raise ValueError("solo se pueden quitar los agentes añadidos aquí")
+        anadidos = [n for n in anadidos if n["nombre"] != fuera]
+        usos.pop(fuera, None)
+        elegidos.pop(fuera, None)
+        orden = [n for n in orden if n != fuera]
+        cambio_orden = (actuales["fichas"].get(nombre) or {}).get("orden")
+        if cambio_orden:
+            cambio_orden = orden
     propios = {**({"uso": usos} if usos else {}), **({"orden": orden} if cambio_orden else {}),
-               **({"modelo": elegidos} if elegidos else {})}
+               **({"modelo": elegidos} if elegidos else {}), **({"nuevos": anadidos} if anadidos else {})}
     if propios:
         nuevos["fichas"][nombre] = propios
     else:
@@ -308,9 +363,46 @@ def _modelo_corto(modelo: str) -> str:
     return modelo.split("/")[-1].removesuffix("-free").removesuffix(":free")
 
 
-def _selector_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str) -> str:
+def _marcar(selector: str, valor: str | None) -> str:
+    """El mismo desplegable con `valor` elegido (si es una de sus opciones)."""
+    buscada = f"<option value='{escape(valor or '')}'"
+    if not valor or buscada not in selector:
+        return selector
+    return selector.replace(" selected", "").replace(buscada, buscada + " selected")
+
+
+def _alta(datos: dict, fila: list[dict], catalogo: dict, nombre: str, enviado: dict[str, str]) -> str:
+    """El desplegable «Añadir agente» de una fila (rol y máquina)."""
+    rol = fila[0]["roles"][0]
+    base = _base_para_copiar(fila, {a["nombre"] for a in datos["agente"]})
+    if base is None:
+        return ""
+    usados = {a.get("modelo") for a in fila}
+    opciones = {m: v for m, v in opciones_de_modelo(datos, {**base, "roles": [rol]}, catalogo, nombre).items()
+                if m not in usados}
+    clave = f"{rol}:{escape(base['nombre'])}"
+    if not opciones:
+        cuerpo = "<p class=suave>Ahora no hay otro modelo disponible en esa máquina.</p>"
+    else:
+        usos = ("activo", "a_pedido") if rol == "worker" else ("activo",)
+        cuerpo = (f"<p><select class=modelo name='nuevo_modelo:{clave}' aria-label='Modelo del agente nuevo'>"
+                  + "".join(f"<option value='{escape(m)}'>{escape(_modelo_corto(m))}{escape(f' ({v})') if v else ''}</option>"
+                            for m, v in opciones.items())
+                  + f"</select> <select name='nuevo_uso:{clave}' aria-label='Uso del agente nuevo'>"
+                  + "".join(f"<option value={u}>{NOMBRES_USO[u]}</option>" for u in usos)
+                  + f"</select> <button name=agregar value='{clave}'>Añadir</button></p>")
+    abierto = " open" if enviado.get("agregar") == f"{rol}:{base['nombre']}" else ""
+    if abierto:
+        for campo in ("nuevo_modelo", "nuevo_uso"):
+            valor = escape(enviado.get(f"{campo}:{rol}:{base['nombre']}", ""))
+            cuerpo = cuerpo.replace(f"<option value='{valor}'>", f"<option value='{valor}' selected>").replace(
+                f"<option value={valor}>", f"<option value={valor} selected>") if valor else cuerpo
+    return f"<details class=entrada{abierto}><summary>Añadir agente</summary>{cuerpo}</details>"
+
+
+def _selector_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str, base: str | None = None) -> str:
     actual = str(agente.get("modelo") or "")
-    opciones = opciones_de_modelo(datos, agente, catalogo, nombre)
+    opciones = opciones_de_modelo(datos, agente, catalogo, nombre, base)
     if not opciones:
         return escape(_modelo_corto(actual or "sin datos"))
     if actual not in opciones:
@@ -322,11 +414,12 @@ def _selector_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str) 
 
 
 def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, aviso: str = "",
-           tema: str = "auto", catalogo: dict | None = None) -> bytes:
+           tema: str = "auto", catalogo: dict | None = None, enviado: dict[str, str] | None = None) -> bytes:
     if nombre not in todas:
         nombre = next(iter(todas), "")
     if not nombre:
         return _documento(_aviso(aviso) + "<p>No hay fichas.</p>", tema)
+    enviado = enviado or {}   # lo que venía en un formulario que no se pudo guardar: no se pierde
     partes = [_aviso(aviso), _menu(todas, nombre),
               f"<form method=post action=/guardar><input type=hidden name=token value='{token}'>"
               f"<input type=hidden name=ficha value='{escape(nombre)}'><button hidden>Guardar</button>"]
@@ -337,6 +430,7 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
         partes.append(_aviso("Modelo ya no disponible: " + ", ".join(
             f"{_modelo_corto(str(a.get('modelo')))} ({a['nombre']})" for a in caidos)
             + ". Ponlo en «Apagado» o cambia el modelo en la ficha."))
+    bases = {n["nombre"]: n["base"] for n in _nuevos_de(actuales, nombre)}
     for fila in _filas(agentes):
         rol = fila[0]["roles"][0]
         partes.append(f"<h2>{NOMBRES_ROL[rol]} · {escape(nombre_maquina(fila[0].get('maquina')))}</h2>")
@@ -361,18 +455,25 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
                 f"<div class='{clase}'><div class=orden>{flechas}</div><div class=datos>"
                 f"<b>{escape(str(a.get('alias') or a['nombre']))}</b><span class=marca>{etiqueta}</span>"
                 + ("<span class='marca caido'>No disponible</span>" if a["nombre"] in faltan else "") + "<br>"
-                + _selector_de_modelo(todas[nombre], a, catalogo or {}, nombre) + "<br>"
-                f"<span class=suave>{escape(str(a.get('herramienta')))} · {ident}</span></div>"
+                + _marcar(_selector_de_modelo(todas[nombre], a, catalogo or {}, nombre, bases.get(a["nombre"])),
+                          enviado.get(f"modelo:{a['nombre']}")) + "<br>"
+                f"<span class=suave>{escape(str(a.get('herramienta')))} · {ident}</span>"
+                + (f" <button name=quitar value='{ident}' aria-label='Quitar {ident}'>Quitar</button>"
+                   if a["nombre"] in bases else "") + "</div>"
                 f"<select name='uso:{ident}' aria-label='Uso de {ident}'>"
-                + "".join(f"<option value={u}{' selected' if u == uso else ''}>{NOMBRES_USO[u]}</option>" for u in opciones)
+                + "".join(f"<option value={u}{' selected' if u == enviado.get(f"uso:{a['nombre']}", uso) else ''}>{NOMBRES_USO[u]}</option>" for u in opciones)
                 + "</select></div>")
+        partes.append(_alta(todas[nombre], fila, catalogo or {}, nombre, enviado))
     if "<select class=modelo" in "".join(partes):
-        partes.append("<p><label><input type=checkbox name=confirmo value=1> Confirmo usar un modelo de pago o sin "
-                      "probar (algunos gratuitos guardan lo que reciben)</label></p>")
+        marcada = " checked" if "confirmo" in enviado else ""
+        partes.append(f"<p><label><input type=checkbox name=confirmo value=1{marcada}> Confirmo usar un modelo de pago "
+                      "o sin probar (algunos gratuitos guardan lo que reciben)</label></p>")
+    if enviado:
+        partes.append(_aviso(aviso))   # repetido junto a los botones, donde se pulsó
     partes.append("<p class=acciones><button class=primario>Guardar</button> "
                   "<button name=restablecer value=1>Volver a la ficha original</button></p>"
                   "<p class=suave>Los cambios valen desde el siguiente lote que lances. «Volver a la ficha original» "
-                  "deshace el orden, el uso y los modelos de este proyecto, no los nombres de los agentes.</p></form>" + _salir(token))
+                  "deshace el orden, el uso, los modelos y los agentes añadidos de este proyecto, no los nombres.</p></form>" + _salir(token))
     return _documento("".join(partes), tema, f"/?ficha={quote(nombre)}")
 
 
@@ -610,10 +711,10 @@ class _Peticion(BaseHTTPRequestHandler):
         de_nombres = self.path == "/agentes"
         nombre, todas, tema = formulario.get("ficha", ""), {}, self._tema()
 
-        def mostrar(actuales: dict, aviso: str) -> bytes:
+        def mostrar(actuales: dict, aviso: str, enviado: dict | None = None) -> bytes:
             if de_nombres:
                 return pagina_nombres(todas, actuales, token, aviso, tema)
-            return pagina(todas, actuales, nombre, token, aviso, tema, self._catalogo())
+            return pagina(todas, actuales, nombre, token, aviso, tema, self._catalogo(), enviado)
 
         with self.server.cerrojo:
             try:
@@ -626,7 +727,7 @@ class _Peticion(BaseHTTPRequestHandler):
                 ajustes.guardar(nuevos)
             except (OSError, ValueError) as e:
                 try:
-                    cuerpo = mostrar(ajustes.leer(), f"No se guardó: {e}")
+                    cuerpo = mostrar(ajustes.leer(), f"No se guardó: {e}", formulario)
                 except (OSError, ValueError):
                     cuerpo = _documento(_aviso(f"No se guardó: {e}"), tema)
                 return self._enviar(400, cuerpo)
