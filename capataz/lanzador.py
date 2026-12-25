@@ -1,7 +1,9 @@
 """Ejecutar un lote desde la web: la web deja una solicitud y este servicio la cumple con `scripts/pi/lanzar.sh`.
 
 La web no tiene acceso a internet ni ejecuta nada. Este servicio trae la rama principal y las ramas de lote de cada
-proyecto, escribe `catalogo.json` (lo que la web muestra) y atiende las solicitudes. Antes de lanzar vuelve a mirar
+proyecto, escribe `catalogo.json` (lo que la web muestra) y atiende las solicitudes. También pregunta a cada servidor
+OpenCode qué modelos ofrece, para marcar en la web el agente cuyo modelo ya no está (no manda tareas ni gasta cupo).
+Antes de lanzar vuelve a mirar
 las reglas entre lotes, sin IA:
 
 - un lote con «Depende de lote» espera a que esos lotes estén fusionados en la rama principal;
@@ -19,6 +21,8 @@ from pathlib import Path
 
 from .comun import normalizar
 from .escucha import _PENDIENTE
+from .ficha import HERRAMIENTAS
+from .opencode_api import ErrorApi, cliente_desde_ficha
 from .paquete import RE_TAREA, _cabecera_y_secciones, _lista, lotes_previos
 from .web_config import fichas, nombre_maquina
 from . import ajustes
@@ -217,10 +221,35 @@ def _fichas(carpeta_fichas: Path) -> dict[str, dict]:
     return {n: ajustes.aplicar(d, n, actuales) for n, d in fichas(carpeta_fichas).items()}
 
 
+def modelos_del_servidor(ruta_ficha: Path, agente: str) -> set[str] | None:
+    """Lo que ofrece hoy el servidor de ese agente; None si no se pudo preguntar (sin datos, no «no disponible»)."""
+    try:
+        return set(cliente_desde_ficha(ruta_ficha, agente)[0].listar_modelos())
+    except (ErrorApi, OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def sin_modelo(ruta_ficha: Path, datos: dict, vistos: dict) -> list[str]:
+    """Agentes (sin contar los retirados) cuyo modelo fijo ya no figura en su servidor."""
+    res = []
+    for a in datos.get("agente", []):
+        if a.get("estado") != "activo" or a.get("herramienta") not in HERRAMIENTAS or not a.get("modelo"):
+            continue
+        servidor = str(a.get("api"))
+        if vistos.get(servidor) is None:
+            vistos[servidor] = modelos_del_servidor(ruta_ficha, a["nombre"])
+        if vistos[servidor] is not None and a["modelo"] not in vistos[servidor]:
+            res.append(a["nombre"])
+    return res
+
+
 def refrescar(carpeta_fichas: Path, casa: Path, traer_antes: bool = True) -> None:
     anterior = _leer_json(carpeta(casa) / "catalogo.json", {})
     todas = _fichas(carpeta_fichas)
     proyectos = {n: proyecto_de(d, casa, traer_antes, fichas_por_maquina(todas, n)) for n, d in todas.items()}
+    vistos: dict = {}
+    for n, d in todas.items():
+        proyectos[n]["sin_modelo"] = sin_modelo(Path(carpeta_fichas) / n, d, vistos)
     _escribir_json(carpeta(casa) / "catalogo.json",
                    {"hora": time.time(), "proyectos": proyectos, "mensaje": anterior.get("mensaje", "")})
 

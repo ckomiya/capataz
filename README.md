@@ -354,6 +354,9 @@ En la web de configuración, sección **Lotes**: eliges el proyecto, el lote y l
 La web solo deja la solicitud; la cumple el servicio `capataz-lanzador`. Si la ficha del proyecto no tiene worker en una máquina,
 se usa la de otra ficha del mismo repositorio (en `gastos-exp`, la laptop sale de `ficha-prueba-laptop.toml`).
 
+En **Proyectos**, un agente cuyo modelo ya no ofrece su servidor OpenCode sale como **No disponible** (lo revisa
+`capataz-lanzador`; sin respuesta del servidor no se marca nada).
+
 Reglas entre lotes (sin IA; las aplica el botón, no la orden a mano):
 
 - Con «Depende de lote: L-004» en `lote.md`, el lote espera a que L-004 esté fusionado en la rama principal.
