@@ -385,6 +385,8 @@ Desde esa sección, «Examinar» prueba los modelos marcados como worker y como 
 
 La sección «Modelos» de la web muestra los modelos gratuitos que ofrecen hoy los servidores, agrupados por la cuota que comparten, con su privacidad y quién los usa. Las cuotas salen de `ejemplos/pi/bolsas.toml`; para actualizarlo, en Claude Code dentro de este repositorio: `/capataz-modelos` (abre un PR).
 
+Arriba de la lista, «Sugerencia» propone con reglas fijas (sin IA) un worker (el que aprobó más rápido), un respaldo de otra bolsa y hasta tres revisores con todos los casos bien, de otro modelo y de preferencia otra bolsa. No cambia la configuración. La sección avisa además si un worker y todos los revisores gastan la misma bolsa. Un modelo con cupo aparte se anota en `bolsas.toml` con `bolsa`.
+
 ## Planificar un lote con `/capataz-planificar`
 
 La skill de `skills/capataz-planificar/SKILL.md` se copia a `.claude/skills/capataz-planificar/SKILL.md` de cada proyecto (la fuente es esta: si cambia, se vuelve a copiar). En Claude Code, dentro del proyecto: `/capataz-planificar` y lo que quieres. En OpenCode: `@capataz-planificar`. Pide el formato a `capataz analista pedido`, valida el lote y abre el PR; no programa, no elige agentes y no lanza nada. Solo se usa cuando la llamas.
