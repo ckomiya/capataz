@@ -381,6 +381,8 @@ La fusión se reconoce por el commit de «Merge pull request» de GitHub. Con «
 
 ## Modelos gratuitos y bolsas de cuota
 
+Desde esa sección, «Examinar» prueba los modelos marcados como worker y como revisor (con `scripts/prueba_worker.py` y `prueba_revisor.py`) y guarda el resultado con su fecha. Lo cumple el servicio `capataz-examen`, que instala `alta_config.sh`. No corre con un lote en marcha.
+
 La sección «Modelos» de la web muestra los modelos gratuitos que ofrecen hoy los servidores, agrupados por la cuota que comparten, con su privacidad y quién los usa. Las cuotas salen de `ejemplos/pi/bolsas.toml`; para actualizarlo, en Claude Code dentro de este repositorio: `/capataz-modelos` (abre un PR).
 
 ## Planificar un lote con `/capataz-planificar`

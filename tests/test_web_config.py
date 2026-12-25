@@ -223,3 +223,15 @@ def test_no_deja_un_worker_sin_revisor_de_otro_modelo():
     ids = [x["id"] for x in modelo()["revisores"]]
     solo_deepseek = pr({f"excluir:{ids[0]}": "1", f"excluir:{ids[2]}": "1"})
     assert "otro modelo" in web_equipos.comprobar(PI, solo_deepseek)
+
+
+def test_examinar_deja_la_solicitud_solo_con_modelos_gratuitos_y_token(web, monkeypatch):
+    from capataz import examen
+    pedidos = []
+    monkeypatch.setattr(examen, "candidatos", lambda *_: {"opencode/uno-free": {}, "opencode/caro": {}})
+    monkeypatch.setattr(examen, "pedir", lambda casa, modelos, tipos: pedidos.append((modelos, tipos)) or "")
+    campos = {"m:opencode/uno-free": "on", "m:opencode/caro": "on", "m:inventado/x-free": "on", "tipo_worker": "on"}
+    t = token(web)
+    assert web("/examinar", {**campos, "token": "otro"})[0] == 403 and not pedidos
+    assert web("/examinar", {**campos, "token": t})[0] == 303
+    assert pedidos == [(["opencode/uno-free"], ["worker"])]

@@ -1,7 +1,8 @@
 """Sección «Modelos»: los gratuitos que hoy ofrecen los servidores, agrupados por la cuota que comparten.
 
-Solo lectura. La lista sale del catálogo que deja el servicio capataz-lanzador; las cuotas y la privacidad, de
-`bolsas.toml` (junto a las fichas). Lo que no está anotado se muestra como «sin datos».
+La lista sale del catálogo que deja el servicio capataz-lanzador; las cuotas y la privacidad, de
+`bolsas.toml` (junto a las fichas). Lo que no está anotado se muestra como «sin datos». «Examinar» deja la solicitud
+que cumple el servicio capataz-examen (ver examen.py).
 """
 from __future__ import annotations
 
@@ -10,8 +11,8 @@ import tomllib
 from html import escape
 from pathlib import Path
 
-from . import ajustes, equipos
-from .web_config import ORIGENES, _aviso, _documento, _lotes_de, _menu, _modelo_corto
+from . import ajustes, equipos, examen
+from .web_config import ORIGENES, _aviso, _documento, _lotes_de, _menu, _modelo_corto, _salir
 
 SIN_DATOS = "sin datos"
 SEGURIDAD = {"confirmado": "Confirmado", "documentado": "Según su documentación", "dudoso": "Dudoso"}
@@ -74,7 +75,20 @@ def _revisado(fecha, hoy: datetime.date) -> str:
     return f"Cuotas revisadas el {fecha.isoformat()} ({cuando}).{viejo}"
 
 
-def _bolsa(proveedor: str, datos: dict, modelos: list[str], bolsas: dict, usos: dict) -> str:
+def _notas(modelo: str, posibles: dict, hechos: dict) -> str:
+    partes = []
+    for tipo in examen.TIPOS:
+        r = (hechos.get(modelo) or {}).get(tipo)
+        if isinstance(r, dict):
+            texto = f"{r.get('texto', SIN_DATOS)} · {r.get('fecha', SIN_DATOS)}"
+        else:
+            texto = "sin examen" if tipo in posibles.get(modelo, {}) else "no se puede examinar aquí"
+        partes.append(f"<div class=suave>{tipo.capitalize()}: {escape(texto)}</div>")
+    return "".join(partes)
+
+
+def _bolsa(proveedor: str, datos: dict, modelos: list[str], bolsas: dict, usos: dict, posibles: dict,
+           hechos: dict) -> str:
     nombre = _texto(datos.get("nombre")) or ORIGENES.get(proveedor, proveedor)
     seguridad = SEGURIDAD.get(_texto(datos.get("seguridad")), SIN_DATOS)
     fuente = _texto(datos.get("fuente"))
@@ -84,15 +98,20 @@ def _bolsa(proveedor: str, datos: dict, modelos: list[str], bolsas: dict, usos: 
     for m in modelos:
         privacidad = (_texto(bolsas["modelos"].get(m, {}).get("privacidad")) or _texto(datos.get("privacidad")))
         uso = f"<div class=suave>En uso: {escape(', '.join(usos[m]))}</div>" if m in usos else ""
-        res.append(f"<div class=miembro><div class=datos><b>{escape(_modelo_corto(m))}</b>"
-                   f"<div class=suave>Privacidad: {escape(privacidad or SIN_DATOS)}</div>{uso}</div></div>")
+        casilla = f"<input type=checkbox name='m:{escape(m)}'> " if m in posibles else ""
+        res.append(f"<div class=miembro><label class=datos>{casilla}<b>{escape(_modelo_corto(m))}</b>"
+                   f"{_notas(m, posibles, hechos)}"
+                   f"<div class=suave>Privacidad: {escape(privacidad or SIN_DATOS)}</div>{uso}</label></div>")
     return "".join(res) + "</div>"
 
 
 def pagina(carpeta: Path, todas: dict, actuales: dict, catalogo: dict, tema: str = "auto",
-           hoy: datetime.date | None = None) -> bytes:
+           hoy: datetime.date | None = None, casa: Path | None = None, token: str = "", aviso: str = "") -> bytes:
     bolsas = leer_bolsas(carpeta)
-    partes = [_menu(todas, "", "/modelos"), _aviso(bolsas["aviso"]),
+    casa = Path(casa) if casa else Path.home()
+    marcha = examen.en_curso(casa)
+    estado = (f"<meta http-equiv=refresh content=10>{_aviso(marcha)}" if marcha else _aviso(examen.mensaje(casa)))
+    partes = [_menu(todas, "", "/modelos"), _aviso(aviso), estado, _aviso(bolsas["aviso"]),
               f"<p class=suave>{escape(_revisado(bolsas['revisado'], hoy or datetime.date.today()))}</p>"]
     lista = ofrecidos(todas, catalogo)
     if lista is None:
@@ -102,9 +121,17 @@ def pagina(carpeta: Path, todas: dict, actuales: dict, catalogo: dict, tema: str
         for m in sorted(x for x in lista if es_gratuito(x, bolsas)):
             grupos.setdefault(ajustes.proveedor(m), []).append(m)
         usos = en_uso(todas, actuales)
-        partes += [_bolsa(p, bolsas["bolsas"].get(p, {}), ms, bolsas, usos) for p, ms in grupos.items()]
+        posibles, hechos = examen.candidatos(todas, catalogo), examen.resultados(casa)
+        partes.append(f"<form method=post action=/examinar><input type=hidden name=token value='{escape(token)}'>")
+        partes += [_bolsa(p, bolsas["bolsas"].get(p, {}), ms, bolsas, usos, posibles, hechos)
+                   for p, ms in grupos.items()]
+        partes.append("<p class=acciones>" + "".join(
+            f"<label><input type=checkbox name=tipo_{t} checked> Examen de {t}</label>" for t in examen.TIPOS)
+            + f"</p><p class=acciones><button class=primario{' disabled' if marcha else ''}>Examinar marcados</button></p>"
+            f"<p class=suave>Hasta {examen.MAX_MODELOS} modelos por vez. Tarda varios minutos y gasta cupo. No corre si "
+            "hay un lote en marcha.</p></form>")
         if not grupos:
             partes.append("<p>Los servidores no ofrecen hoy ningún modelo gratuito.</p>")
         partes.append("<p class=suave>Si la cuota de una bolsa se agota, caen todos sus modelos a la vez. "
                       "Conviene que el worker y algún revisor estén en bolsas distintas.</p>")
-    return _documento("".join(partes), tema, "/modelos")
+    return _documento("".join(partes) + (_salir(token) if token else ""), tema, "/modelos")

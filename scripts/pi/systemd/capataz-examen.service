@@ -1,0 +1,12 @@
+[Unit]
+Description=capataz: examina los modelos pedidos desde la web
+Wants=network-online.target opencode-worker.service opencode-revisor.service kilo-revisor.service
+After=network-online.target opencode-worker.service opencode-revisor.service kilo-revisor.service
+
+[Service]
+Type=oneshot
+User=capataz
+WorkingDirectory=/home/capataz/capataz
+Environment=HOME=/home/capataz
+# Sin NoNewPrivileges: las pruebas corren como «worker» con sudo -n, como en un lote
+ExecStart=/usr/bin/python3 -B -u -m capataz examen

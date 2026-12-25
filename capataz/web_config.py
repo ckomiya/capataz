@@ -380,6 +380,8 @@ class _Peticion(BaseHTTPRequestHandler):
             return self._enviar(303, cabeceras={"Location": "/"})
         if self.path == "/lanzar":
             return self._lanzar(formulario)
+        if self.path == "/examinar":
+            return self._examinar(formulario, sesion[1])
         if self.path not in ("/guardar", "/workers", "/revisores"):
             return self._enviar(404, b"No encontrado")
         self._guardar(formulario, sesion[1])
@@ -392,7 +394,8 @@ class _Peticion(BaseHTTPRequestHandler):
                 enviado: dict | None = None) -> bytes:
         from . import web_equipos, web_modelos  # aquí: ambos usan este módulo
         if ruta == "/modelos":
-            return web_modelos.pagina(self.server.fichas, todas, actuales, self._catalogo(), tema)
+            return web_modelos.pagina(self.server.fichas, todas, actuales, self._catalogo(), tema,
+                                      casa=self.server.casa, token=token)
         if ruta == "/workers":
             return web_equipos.pagina_workers(todas, actuales, token, self._catalogo(), aviso, tema, enviado)
         if ruta == "/revisores":
@@ -420,6 +423,23 @@ class _Peticion(BaseHTTPRequestHandler):
         except (OSError, ValueError) as e:
             return self._enviar(500, _documento(_aviso(f"No se pudo enviar: {e}"), self._tema()))
         self._enviar(303, cabeceras={"Location": f"/lotes?ficha={quote(nombre)}"})
+
+    def _examinar(self, formulario: dict, token: str):
+        from . import examen, web_modelos
+        try:
+            todas, catalogo = fichas(self.server.fichas), self._catalogo()
+            ofrecidos = examen.candidatos(todas, catalogo)
+            bolsas = web_modelos.leer_bolsas(self.server.fichas)
+            marcados = [k[2:] for k in formulario if k.startswith("m:") and k[2:] in ofrecidos
+                        and web_modelos.es_gratuito(k[2:], bolsas)]   # desde aquí nunca se examina uno de pago
+            aviso = examen.pedir(self.server.casa, marcados, [t for t in examen.TIPOS if f"tipo_{t}" in formulario])
+            if aviso:
+                return self._enviar(200, web_modelos.pagina(self.server.fichas, todas, ajustes.leer(), catalogo,
+                                                            self._tema(), casa=self.server.casa, token=token,
+                                                            aviso=aviso))
+        except (OSError, ValueError) as e:
+            return self._enviar(500, _documento(_aviso(f"No se pudo enviar: {e}"), self._tema()))
+        self._enviar(303, cabeceras={"Location": "/modelos"})
 
     def _entrar(self, clave: str):
         with self.server.cerrojo:  # de a un intento: frena a quien prueba contraseñas

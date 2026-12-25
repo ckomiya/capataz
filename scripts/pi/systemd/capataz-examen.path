@@ -1,0 +1,9 @@
+[Unit]
+Description=capataz: arranca el examen cuando la web lo pide
+
+[Path]
+PathExists=/home/capataz/.config/capataz/examenes/solicitud.json
+Unit=capataz-examen.service
+
+[Install]
+WantedBy=multi-user.target

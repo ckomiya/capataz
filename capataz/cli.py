@@ -36,6 +36,7 @@ AYUDA = """Uso:
   python -m capataz puente preparar | puente --pi puente@DIRECCION [--opencode RUTA] [--carpeta DIR] [--llave RUTA]
   python3 -m capataz equipo --ficha F --destino DIR
   python3 -m capataz equipos [--carpeta ejemplos/pi]
+  python3 -m capataz examen   (lo usa el servicio capataz-examen)
   python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
   python3 -m capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]
   python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|reintentar|otro_modelo|parar
@@ -117,7 +118,7 @@ def _equipos_cmd(a) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
     p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar",
-                                        "avisar", "responder", "servicio", "escucha", "web", "web-clave", "lanzador", "analista", "lider", "puente", "equipo", "equipos"])
+                                        "avisar", "responder", "servicio", "escucha", "web", "web-clave", "lanzador", "examen", "analista", "lider", "puente", "equipo", "equipos"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -183,7 +184,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.orden == "servicio":
         if not a.trabajo_pendiente:
             p.error("servicio necesita --trabajo-pendiente")
-        return _servicio.correr(a.trabajo_pendiente, lambda args: main(["lote", *args]), _avisar_de_trabajo,
+        def lanzar(args):
+            from . import examen
+            with examen.cerrojo(Path.home()):   # si hay un examen usando la carpeta del worker, espera
+                return main(["lote", *args])
+        return _servicio.correr(a.trabajo_pendiente, lanzar, _avisar_de_trabajo,
                                 paciente=a.paciente,
                                 pausar=lambda s: _servicio.dormir_despertable(a.trabajo_pendiente, s))
     if a.orden == "escucha":
@@ -194,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
         return _lider_cmd(a, p)
     if a.orden == "lanzador":
         return _lanzador_cmd(a)
+    if a.orden == "examen":
+        return _examen_cmd()
     if a.orden == "puente":
         return _puente_cmd(a, p)
     if a.orden == "equipos":
@@ -240,6 +247,15 @@ def _equipo_cmd(a) -> int:
     except (OSError, ValueError) as e:
         print(f"ERROR  no se pudo guardar el equipo: {e}")
         return 1
+
+
+def _examen_cmd() -> int:
+    from . import examen, lanzador, web_config
+    casa = Path.home()
+    fichas = Path(__file__).resolve().parents[1] / "ejemplos" / "pi"
+    catalogo = lanzador._leer_json(lanzador.carpeta(casa) / "catalogo.json", {})
+    print(examen.cumplir(casa, fichas, web_config.fichas(fichas), catalogo), flush=True)
+    return 0
 
 
 def _puente_cmd(a, p) -> int:
