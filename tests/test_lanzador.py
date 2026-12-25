@@ -309,7 +309,7 @@ def test_elegir_un_modelo_de_pago_a_pedido(mundo, monkeypatch):
     for nombre in ("ficha.toml",):
         assert validar_ficha(fichas / nombre).errores == []
     html = web_config.pagina(todas, nuevos, "ficha.toml", "t", catalogo=catalogo).decode()
-    assert "(de pago, sin probar)" in html and "name=confirmo" in html
+    assert "DeepSeek · de pago (sin probar)" in html and "nuevo · OpenCode · gratis (sin probar)" in html and "name=confirmo" in html
 
 
 def test_anadir_y_quitar_un_agente(mundo, monkeypatch):
@@ -357,3 +357,18 @@ def test_si_no_se_guarda_no_se_pierde_lo_elegido(mundo, monkeypatch):
     assert "<option value=apagado selected>" in html and "<option value=a_pedido selected>" in html
     assert "<option value='opencode/nuevo-free' selected>" in html
     assert "<details class=entrada open>" in html and html.count("No se guardó: x") == 2
+
+
+def test_etiqueta_de_origen_y_costo():
+    ficha = {"modelo": [{"id": "openrouter/x/raro", "gratuito": True}]}
+    assert web_config._etiqueta(ficha, "llamacpp/qwen3-4b") == "qwen3-4b · en la máquina · local"
+    assert web_config._etiqueta(ficha, "openrouter/x/raro", "no disponible") == "raro · OpenRouter · gratis (no disponible)"
+    assert web_config._etiqueta({}, "kilo/a:free") == "a · Kilo · gratis"
+    assert web_config._etiqueta({}, "sonnet", programa="claude") == "sonnet · Claude · tu suscripción"
+
+
+def test_sin_respuesta_de_la_maquina_se_dice():
+    todas = web_config.fichas(PI)
+    html = web_config.pagina(todas, {"alias": {}, "fichas": {}}, "ficha-prueba-laptop.toml", "t", catalogo={}).decode()
+    assert "Sin datos de modelos: Laptop valtian no responde. Enciende el puente" in html
+    assert "Ahora no hay otro modelo disponible" not in html

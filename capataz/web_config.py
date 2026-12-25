@@ -363,6 +363,24 @@ def _modelo_corto(modelo: str) -> str:
     return modelo.split("/")[-1].removesuffix("-free").removesuffix(":free")
 
 
+ORIGENES = {"opencode": "OpenCode", "kilo": "Kilo", "openrouter": "OpenRouter", "nvidia": "Nvidia",
+            "deepseek": "DeepSeek", "anthropic": "Anthropic", "llamacpp": "en la máquina"}
+
+
+def _etiqueta(datos: dict, modelo: str, marca: str = "", programa: str = "") -> str:
+    """«nombre · de dónde viene · gratis, de pago o local», y entre paréntesis lo que falte saber."""
+    if programa == "claude":
+        partes = [_modelo_corto(modelo), "Claude", "tu suscripción"]
+    else:
+        origen = ajustes.proveedor(modelo)
+        gratis = ajustes.gratuito(modelo) or any(m.get("id") == modelo and m.get("gratuito") is True
+                                                 for m in datos.get("modelo", []))
+        costo = "local" if origen == "llamacpp" else "gratis" if gratis else "de pago"
+        partes = [_modelo_corto(modelo), ORIGENES.get(origen, origen), costo]
+    resto = ", ".join(x for x in marca.split(", ") if x and x != "de pago")
+    return " · ".join(partes) + (f" ({resto})" if resto else "")
+
+
 def _marcar(selector: str, valor: str | None) -> str:
     """El mismo desplegable con `valor` elegido (si es una de sus opciones)."""
     buscada = f"<option value='{escape(valor or '')}'"
@@ -381,12 +399,17 @@ def _alta(datos: dict, fila: list[dict], catalogo: dict, nombre: str, enviado: d
     opciones = {m: v for m, v in opciones_de_modelo(datos, {**base, "roles": [rol]}, catalogo, nombre).items()
                 if m not in usados}
     clave = f"{rol}:{escape(base['nombre'])}"
-    if not opciones:
+    listas = (_lotes_de(catalogo, nombre) or {}).get("modelos") or {}
+    maquina = nombre_maquina(base.get("maquina"))
+    if not opciones and not listas.get(base["nombre"]):
+        ayuda = " Enciende el puente en la laptop y recarga en un minuto." if base.get("maquina") == "laptop" else ""
+        cuerpo = f"<p class=suave>Sin datos de modelos: {escape(maquina)} no responde.{ayuda}</p>"
+    elif not opciones:
         cuerpo = "<p class=suave>Ahora no hay otro modelo disponible en esa máquina.</p>"
     else:
         usos = ("activo", "a_pedido") if rol == "worker" else ("activo",)
         cuerpo = (f"<p><select class=modelo name='nuevo_modelo:{clave}' aria-label='Modelo del agente nuevo'>"
-                  + "".join(f"<option value='{escape(m)}'>{escape(_modelo_corto(m))}{escape(f' ({v})') if v else ''}</option>"
+                  + "".join(f"<option value='{escape(m)}'>{escape(_etiqueta(datos, m, v))}</option>"
                             for m, v in opciones.items())
                   + f"</select> <select name='nuevo_uso:{clave}' aria-label='Uso del agente nuevo'>"
                   + "".join(f"<option value={u}>{NOMBRES_USO[u]}</option>" for u in usos)
@@ -404,12 +427,12 @@ def _selector_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str, 
     actual = str(agente.get("modelo") or "")
     opciones = opciones_de_modelo(datos, agente, catalogo, nombre, base)
     if not opciones:
-        return escape(_modelo_corto(actual or "sin datos"))
+        return escape(_etiqueta(datos, actual, programa=str(agente.get("herramienta"))) if actual else "sin datos")
     if actual not in opciones:
         opciones = {actual: "no disponible", **opciones}
     return (f"<select class=modelo name='modelo:{escape(agente['nombre'])}' aria-label='Modelo de {escape(agente['nombre'])}'>"
             + "".join(f"<option value='{escape(m)}'{' selected' if m == actual else ''}>"
-                      f"{escape(_modelo_corto(m))}{escape(f' ({marca})') if marca else ''}</option>"
+                      f"{escape(_etiqueta(datos, m, marca))}</option>"
                       for m, marca in opciones.items()) + "</select>")
 
 
