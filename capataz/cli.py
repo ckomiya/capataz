@@ -35,6 +35,7 @@ AYUDA = """Uso:
   python3 -m capataz informe CARPETA_DEL_LOTE --pizarra P
   python -m capataz puente preparar | puente --pi puente@DIRECCION [--opencode RUTA] [--carpeta DIR] [--llave RUTA]
   python3 -m capataz equipo --ficha F --destino DIR
+  python3 -m capataz equipos [--carpeta ejemplos/pi]
   python3 -m capataz comprobar --ficha F [--agente-worker N] [--agente-revisor N]
   python3 -m capataz avisar --probar --ficha F [--pizarra P] [--espera-s N]
   python3 -m capataz responder --pizarra P --pregunta N --respuesta esperar|reintentar|otro_modelo|parar
@@ -100,10 +101,23 @@ def _imprimir(titulo: str, res: Resultado) -> None:
         print(f"  AVISO  {a}")
 
 
+def _equipos_cmd(a) -> int:
+    """Muestra los workers y el equipo de revisores que salen de las fichas y los ajustes de hoy."""
+    from . import ajustes, equipos, web_config
+    carpeta = a.carpeta or Path(__file__).resolve().parent.parent / "ejemplos" / "pi"
+    try:
+        modelo = equipos.convertir(web_config.fichas(carpeta), ajustes.leer())
+    except (OSError, ValueError) as e:
+        print(f"ERROR  {e}")
+        return 5
+    print(equipos.texto(modelo, web_config.nombre_maquina))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = _Parser(prog="capataz", add_help=False, usage=AYUDA)
     p.add_argument("orden", choices=["validar", "medir", "compuerta", "permisos", "opencode", "revisar", "lote", "informe", "comprobar",
-                                        "avisar", "responder", "servicio", "escucha", "web", "web-clave", "lanzador", "analista", "lider", "puente", "equipo"])
+                                        "avisar", "responder", "servicio", "escucha", "web", "web-clave", "lanzador", "analista", "lider", "puente", "equipo", "equipos"])
     p.add_argument("objetivo", nargs="?")  # carpeta del lote, fragmento del proyecto, repo o subcomando
     p.add_argument("--ficha", type=Path)
     p.add_argument("--reglas", type=Path)
@@ -182,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
         return _lanzador_cmd(a)
     if a.orden == "puente":
         return _puente_cmd(a, p)
+    if a.orden == "equipos":
+        return _equipos_cmd(a)
     if a.orden == "equipo":
         if not (a.ficha and a.destino):
             p.error("equipo necesita --ficha y --destino")
