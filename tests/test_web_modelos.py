@@ -1,5 +1,6 @@
 """Sección «Modelos»: gratuitos agrupados por bolsa. Catálogo y bolsas inventados."""
 import datetime
+import json
 import time
 from pathlib import Path
 
@@ -63,3 +64,19 @@ def test_el_archivo_del_repositorio_se_lee_entero():
     assert datos["aviso"] == "" and datos["revisado"] and {"opencode", "openrouter", "kilo"} <= set(datos["bolsas"])
     for bolsa in datos["bolsas"].values():
         assert bolsa["seguridad"] in web_modelos.SEGURIDAD and bolsa.get("fuente", "https://").startswith("https://")
+
+
+def test_sugerencia_y_cupo_aparte_en_la_pagina(tmp_path):
+    casa = tmp_path / "casa"
+    ruta = casa / ".config" / "capataz" / "examenes"
+    ruta.mkdir(parents=True)
+    (ruta / "resultados.json").write_text(json.dumps({
+        "opencode/uno-free": {"worker": {"fecha": "2026-03-01", "texto": "aprobó (12 s)"}},
+        "opencode/dos-free": {"worker": {"fecha": "2026-03-01", "texto": "aprobó (40 s)"},
+                              "revisor": {"fecha": "2026-03-01", "texto": "6 de 6"}}}), encoding="utf-8")
+    bolsas = BOLSAS + '[[modelo]]\nid = "opencode/dos-free"\nbolsa = "dos"\ncuota = "Su propio tope diario"\n'
+    (tmp_path / "bolsas.toml").write_text(bolsas, encoding="utf-8")
+    texto = web_modelos.pagina(tmp_path, web_config.fichas(PI), ajustes.leer(),
+                               _catalogo("opencode/uno-free", "opencode/dos-free"), hoy=HOY, casa=casa).decode()
+    assert "Worker: uno<" in texto and "Respaldo: dos<" in texto and "Revisor: dos<" in texto
+    assert "cupo aparte: dos" in texto and "Su propio tope diario" in texto

@@ -33,6 +33,7 @@ seguridad = "confirmado"
 privacidad = "No sale de la máquina."
 
 # Datos de un modelo. gratuito = true: es gratis aunque su nombre no termine en -free.
+# Si tiene cupo aparte del de su proveedor: bolsa = "un-nombre", y ahí mismo cuota, seguridad y fuente.
 [[modelo]]
 id = "opencode/big-pickle"
 gratuito = true
@@ -57,3 +58,19 @@ privacidad = "Solo para probar: se registra. No enviar datos personales ni confi
 [[modelo]]
 id = "opencode/nemotron-3.5-super-vl-free"
 privacidad = "Solo para probar: se registra. No enviar datos personales ni confidenciales."
+
+[[modelo]]
+id = "opencode/hy4-flash-free"
+privacidad = "Sin retención ni entrenamiento."
+
+[[modelo]]
+id = "opencode/muse-ember-1.1-free"
+privacidad = "No entrena con ello; lo guarda 30 días."
+
+[[modelo]]
+id = "opencode/tidepool-alpha-free"
+privacidad = "Guarda y usa lo que recibe para mejorar el modelo."
+
+[[modelo]]
+id = "opencode/flint-v1.1-free"
+privacidad = "Puede usar lo que recibe para mejorar el modelo; lo guarda 30 días."

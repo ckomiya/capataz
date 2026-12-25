@@ -11,7 +11,7 @@ import tomllib
 from html import escape
 from pathlib import Path
 
-from . import ajustes, equipos, examen
+from . import ajustes, equipos, examen, sugerencia
 from .web_config import ORIGENES, _aviso, _documento, _lotes_de, _menu, _modelo_corto, _salir
 
 SIN_DATOS = "sin datos"
@@ -87,9 +87,68 @@ def _notas(modelo: str, posibles: dict, hechos: dict) -> str:
     return "".join(partes)
 
 
-def _bolsa(proveedor: str, datos: dict, modelos: list[str], bolsas: dict, usos: dict, posibles: dict,
-           hechos: dict) -> str:
+def _datos_bolsa(clave: str, modelos: list[str], bolsas: dict) -> tuple[str, dict]:
+    """(título, datos) de una bolsa: la de un proveedor, o la propia de un modelo anotada en su entrada."""
+    proveedor = ajustes.proveedor(modelos[0])
+    datos = bolsas["bolsas"].get(proveedor, {})
     nombre = _texto(datos.get("nombre")) or ORIGENES.get(proveedor, proveedor)
+    if clave == proveedor:
+        return nombre, datos
+    propios = bolsas["modelos"].get(modelos[0], {})
+    return (f"{nombre}, cupo aparte: {', '.join(_modelo_corto(m) for m in modelos)}",
+            {"privacidad": datos.get("privacidad"), **{k: propios.get(k) for k in ("cuota", "seguridad", "fuente")}})
+
+
+def _nombre_bolsa(clave: str, bolsas: dict) -> str:
+    datos = bolsas["bolsas"].get(clave, {})
+    return _texto(datos.get("nombre")) or ORIGENES.get(clave, clave)
+
+
+def _sugerencia(modelos: list[str], hechos: dict, bolsas: dict) -> str:
+    s = sugerencia.sugerir(modelos, hechos, bolsas)
+
+    def linea(titulo: str, m: str, extra: str) -> str:
+        privacidad = (_texto(bolsas["modelos"].get(m, {}).get("privacidad"))
+                      or _texto(bolsas["bolsas"].get(ajustes.proveedor(m), {}).get("privacidad")))
+        return (f"<div class=miembro><div class=datos><b>{titulo}: {escape(_modelo_corto(m))}</b>"
+                f"<div class=suave>{escape(extra)} · Bolsa {escape(_nombre_bolsa(sugerencia.bolsa_de(m, bolsas), bolsas))}"
+                f"</div><div class=suave>Privacidad: {escape(privacidad or SIN_DATOS)}</div></div></div>")
+
+    res = ["<div class=entrada><div class=cabeza><b>Sugerencia</b></div>"]
+    if s["worker"]:
+        res.append(linea("Worker", s["worker"], f"Aprobó en {sugerencia.segundos_worker(hechos, s['worker'])} s"))
+        res.append(linea("Respaldo", s["respaldo"], f"Aprobó en {sugerencia.segundos_worker(hechos, s['respaldo'])} s")
+                   if s["respaldo"] else "<p class=suave>Respaldo: ningún otro aprobado en otra bolsa.</p>")
+    else:
+        res.append("<p class=suave>Worker: ninguno ha aprobado el examen todavía.</p>")
+    res += [linea("Revisor", m, f"Aprobó {hechos[m]['revisor']['texto']}") for m in s["revisores"]]
+    if not s["revisores"]:
+        res.append("<p class=suave>Revisores: ninguno con todos los casos bien todavía.</p>")
+    comun = sugerencia.misma_bolsa(s["worker"], s["revisores"], bolsas)
+    if comun:
+        res.append(_aviso(f"El worker y los revisores sugeridos gastan la misma bolsa ({_nombre_bolsa(comun, bolsas)}). "
+                          "Examina un modelo de otra."))
+    res.append("<p class=suave>Sale de los exámenes, que son cortos: dicen quién sirve, no quién programa mejor. "
+               "No cambia nada: se elige en «Workers» y «Revisores».</p></div>")
+    return "".join(res)
+
+
+def avisos_en_uso(todas: dict, actuales: dict, bolsas: dict) -> list[str]:
+    """Un aviso por worker configurado que comparte bolsa con todos los revisores."""
+    modelo = equipos.modelo_de(todas, actuales)
+    revisores = [r["modelo"] for r in modelo["revisores"] if r.get("modelo")]
+    res = []
+    for w in modelo["workers"]:
+        comun = sugerencia.misma_bolsa(w["miembros"][0].get("modelo"), revisores, bolsas)
+        if comun:
+            res.append(f"El worker {w['nombre']} y todos los revisores gastan la misma bolsa "
+                       f"({_nombre_bolsa(comun, bolsas)}): si se agota, se paran a la vez.")
+    return res
+
+
+def _bolsa(clave: str, modelos: list[str], bolsas: dict, usos: dict, posibles: dict,
+           hechos: dict) -> str:
+    nombre, datos = _datos_bolsa(clave, modelos, bolsas)
     seguridad = SEGURIDAD.get(_texto(datos.get("seguridad")), SIN_DATOS)
     fuente = _texto(datos.get("fuente"))
     enlace = (f" <a href='{escape(fuente)}' rel=noreferrer>Fuente</a>" if fuente.startswith("https://") else "")
@@ -119,12 +178,14 @@ def pagina(carpeta: Path, todas: dict, actuales: dict, catalogo: dict, tema: str
     else:
         grupos: dict[str, list[str]] = {}
         for m in sorted(x for x in lista if es_gratuito(x, bolsas)):
-            grupos.setdefault(ajustes.proveedor(m), []).append(m)
+            grupos.setdefault(sugerencia.bolsa_de(m, bolsas), []).append(m)
         usos = en_uso(todas, actuales)
         posibles, hechos = examen.candidatos(todas, catalogo), examen.resultados(casa)
+        partes += [_aviso(a) for a in avisos_en_uso(todas, actuales, bolsas)]
+        if grupos:
+            partes.append(_sugerencia(sorted(m for ms in grupos.values() for m in ms), hechos, bolsas))
         partes.append(f"<form method=post action=/examinar><input type=hidden name=token value='{escape(token)}'>")
-        partes += [_bolsa(p, bolsas["bolsas"].get(p, {}), ms, bolsas, usos, posibles, hechos)
-                   for p, ms in grupos.items()]
+        partes += [_bolsa(p, ms, bolsas, usos, posibles, hechos) for p, ms in grupos.items()]
         partes.append("<p class=acciones>" + "".join(
             f"<label><input type=checkbox name=tipo_{t} checked> Examen de {t}</label>" for t in examen.TIPOS)
             + f"</p><p class=acciones><button class=primario{' disabled' if marcha else ''}>Examinar marcados</button></p>"
