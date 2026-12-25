@@ -354,6 +354,10 @@ En la web de configuración, sección **Lotes**: eliges el proyecto, el lote y l
 La web solo deja la solicitud; la cumple el servicio `capataz-lanzador`. Si la ficha del proyecto no tiene worker en una máquina,
 se usa la de otra ficha del mismo repositorio (en `gastos-exp`, la laptop sale de `ficha-prueba-laptop.toml`).
 
+En **Proyectos** se elige el modelo de cada agente entre los gratuitos que ofrece su servidor y los de pago dados de
+alta (`sudo sh scripts/pi/alta_deepseek.sh` para DeepSeek); los de pago o sin probar piden confirmación. El agente
+`pi-pago-worker` viene apagado: ponlo «A pedido» para que solo entre si lo eliges en «Elegir agente».
+
 En **Proyectos**, un agente cuyo modelo ya no ofrece su servidor OpenCode sale como **No disponible** (lo revisa
 `capataz-lanzador`; sin respuesta del servidor no se marca nada).
 

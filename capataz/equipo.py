@@ -25,7 +25,9 @@ def equipo(ficha: Path) -> dict:
                        "version": a.get("version_opencode"), "modelo": a.get("modelo"), "maquina": a.get("maquina"),
                        "sistema": sistemas.get(a.get("maquina")), "estado": a.get("estado"),
                        **({"a_pedido": True} if a.get("a_pedido") else {})}
-                      for a in datos.get("agente", []) if rol in a.get("roles", [])]
+                      for a in datos.get("agente", []) if rol in a.get("roles", [])
+                      # un «a pedido» apagado (el de pago sin dar de alta) no es parte del equipo
+                      and not (a.get("a_pedido") and a.get("estado") != "activo")]
     return {"proyecto": datos["proyecto"]["nombre"],
             "actualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "roles": roles}
 

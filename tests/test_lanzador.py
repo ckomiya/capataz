@@ -11,7 +11,8 @@ from urllib.parse import urlencode
 
 import pytest
 
-from capataz import lanzador, paquete, web_config
+from capataz import ajustes, lanzador, paquete, web_config
+from capataz.ficha import validar_ficha
 
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="hace falta git")
 PI = Path(__file__).resolve().parent.parent / "ejemplos" / "pi"
@@ -271,3 +272,41 @@ def test_marca_el_modelo_que_el_servidor_ya_no_ofrece(mundo, monkeypatch):
     lanzador.refrescar(fichas, casa)
     catalogo = json.loads((lanzador.carpeta(casa) / "catalogo.json").read_text(encoding="utf-8"))
     assert catalogo["proyectos"]["ficha.toml"]["sin_modelo"] == []
+
+
+def _catalogo_con(mundo, monkeypatch, ofrecidos):
+    fichas, casa, _ = mundo
+    monkeypatch.setattr(lanzador, "traer", lambda clon, proyecto: True)
+    monkeypatch.setattr(lanzador, "modelos_del_servidor", lambda ficha, agente: ofrecidos)
+    (casa / ".config" / "capataz").mkdir(parents=True, exist_ok=True)
+    (casa / ".config" / "capataz" / "de_pago.json").write_text('["deepseek"]', encoding="utf-8")
+    lanzador.refrescar(fichas, casa)
+    return json.loads((lanzador.carpeta(casa) / "catalogo.json").read_text(encoding="utf-8"))
+
+
+def test_elegir_un_modelo_de_pago_a_pedido(mundo, monkeypatch):
+    fichas, _, _ = mundo
+    catalogo = _catalogo_con(mundo, monkeypatch, {"deepseek/deepseek-otro", "opencode/nuevo-free", "opencode/caro",
+                                                  "openai/gpt-x", "opencode/deepseek-v4.1-flash-free"})
+    todas, nada = web_config.fichas(fichas), {"alias": {}, "fichas": {}}
+    agente = next(a for a in todas["ficha.toml"]["agente"] if a["nombre"] == "pi-pago-worker")
+    assert web_config.opciones_de_modelo(todas["ficha.toml"], agente, catalogo, "ficha.toml") == {
+        "deepseek/deepseek-otro": "de pago, sin probar", "opencode/deepseek-v4.1-flash-free": "",
+        "opencode/nuevo-free": "sin probar"}
+    formulario = {"ficha": "ficha.toml", "uso:pi-pago-worker": "a_pedido",
+                  "modelo:pi-pago-worker": "deepseek/deepseek-otro"}
+    with pytest.raises(ValueError, match="confirmación"):
+        web_config.cambiar(nada, todas, formulario, catalogo)
+    with pytest.raises(ValueError, match="no se puede elegir"):
+        web_config.cambiar(nada, todas, {**formulario, "modelo:pi-pago-worker": "openai/gpt-x", "confirmo": "1"}, catalogo)
+    nuevos = web_config.cambiar(nada, todas, {**formulario, "confirmo": "1"}, catalogo)
+    assert web_config.comprobar(fichas, nuevos) == ""
+    lista = ajustes.aplicar(todas["ficha.toml"], "ficha.toml", nuevos)
+    elegido = next(a for a in lista["agente"] if a["nombre"] == "pi-pago-worker")
+    assert (elegido["estado"], elegido["a_pedido"], elegido["modelo"]) == ("activo", True, "deepseek/deepseek-otro")
+    assert next(m for m in lista["modelo"] if m["id"] == "deepseek/deepseek-otro")["gratuito"] is False
+    ajustes.guardar(nuevos)
+    for nombre in ("ficha.toml",):
+        assert validar_ficha(fichas / nombre).errores == []
+    html = web_config.pagina(todas, nuevos, "ficha.toml", "t", catalogo=catalogo).decode()
+    assert "(de pago, sin probar)" in html and "name=confirmo" in html
