@@ -227,3 +227,13 @@ def test_con_un_worker_que_no_existe_no_queda_nada_pendiente(tmp_path):
     r = lanzar(casa, str(casa / "pizarra"), "L-001", WORKER="NADIE", **entorno)
     assert r.returncode != 0 and "NADIE" in r.stderr + r.stdout
     assert not (casa / "trabajo-pendiente.json").exists()
+
+
+def test_sin_github_el_catalogo_no_espera_minutos(tmp_path, monkeypatch):
+    from capataz import lanzador
+
+    visto = {}
+    monkeypatch.setattr(lanzador, "_git", lambda clon, *a, env=None: visto.update(env) or (1, ""))
+    proyecto = {"rama_principal": "main", "clave_ssh_archivo": "llave-inventada", "remoto": "git@ejemplo:a/b.git"}
+    assert lanzador.traer(tmp_path, proyecto) is False
+    assert "ConnectTimeout=10" in visto["GIT_SSH_COMMAND"]
