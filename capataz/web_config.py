@@ -29,7 +29,7 @@ TEMAS = {"auto": "Auto", "claro": "Claro", "oscuro": "Oscuro"}
 
 # --- contraseña ----------------------------------------------------------------------------------------
 # Nombre visible de cada máquina; las fichas y los ajustes conservan el corto.
-NOMBRES_MAQUINA = {"pi": "Raspberry PI 5", "laptop": "Laptop valtian"}
+NOMBRES_MAQUINA = {"pi": "Raspberry PI 5", "laptop": "Laptop"}
 
 
 def nombre_maquina(maquina: object) -> str:
