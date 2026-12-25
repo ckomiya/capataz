@@ -310,3 +310,50 @@ def test_elegir_un_modelo_de_pago_a_pedido(mundo, monkeypatch):
         assert validar_ficha(fichas / nombre).errores == []
     html = web_config.pagina(todas, nuevos, "ficha.toml", "t", catalogo=catalogo).decode()
     assert "(de pago, sin probar)" in html and "name=confirmo" in html
+
+
+def test_anadir_y_quitar_un_agente(mundo, monkeypatch):
+    fichas, _, _ = mundo
+    catalogo = _catalogo_con(mundo, monkeypatch, {"opencode/nuevo-free", "opencode/deepseek-v4.1-flash-free"})
+    todas, nada = web_config.fichas(fichas), {"alias": {}, "fichas": {}}
+    base = "pi-opencode-worker-deepseek"
+    revisor = next(a["nombre"] for a in todas["ficha.toml"]["agente"]
+                   if a["roles"] == ["revisor"] and a.get("maquina") == "pi" and a["herramienta"] == "opencode")
+    for rol, de in (("worker", base), ("revisor", revisor)):
+        html = web_config.pagina(todas, nada, "ficha.toml", "t", catalogo=catalogo).decode()
+        assert "Añadir agente" in html
+        formulario = {"ficha": "ficha.toml", "agregar": f"{rol}:{de}", f"nuevo_modelo:{rol}:{de}": "opencode/nuevo-free",
+                      f"nuevo_uso:{rol}:{de}": "activo"}
+        with pytest.raises(ValueError, match="confirmación"):
+            web_config.cambiar(nada, todas, formulario, catalogo)
+        nuevos = web_config.cambiar(nada, todas, {**formulario, "confirmo": "1"}, catalogo)
+        assert web_config.comprobar(fichas, nuevos) == ""
+        nombre = f"pi-{rol}-extra1"
+        lista = ajustes.aplicar(todas["ficha.toml"], "ficha.toml", nuevos)
+        nuevo = next(a for a in lista["agente"] if a["nombre"] == nombre)
+        assert (nuevo["modelo"], nuevo["roles"], nuevo["estado"]) == ("opencode/nuevo-free", [rol], "activo")
+        ajustes.guardar(nuevos)
+        assert validar_ficha(fichas / "ficha.toml").errores == []
+        # Guardar sin más no lo borra; quitarlo sí, y la ficha vuelve a quedar como estaba.
+        igual = web_config.cambiar(nuevos, todas, {"ficha": "ficha.toml"}, catalogo)
+        assert igual["fichas"]["ficha.toml"]["nuevos"][0]["nombre"] == nombre
+        assert f"value='{nombre}' aria-label='Quitar" in web_config.pagina(todas, nuevos, "ficha.toml", "t",
+                                                                          catalogo=catalogo).decode()
+        assert web_config.cambiar(nuevos, todas, {"ficha": "ficha.toml", "quitar": nombre}, catalogo) == nada
+        with pytest.raises(ValueError, match="añadidos"):
+            web_config.cambiar(nuevos, todas, {"ficha": "ficha.toml", "quitar": de}, catalogo)
+
+
+def test_si_no_se_guarda_no_se_pierde_lo_elegido(mundo, monkeypatch):
+    fichas, _, _ = mundo
+    catalogo = _catalogo_con(mundo, monkeypatch, {"opencode/nuevo-free", "opencode/deepseek-v4.1-flash-free"})
+    todas, nada = web_config.fichas(fichas), {"alias": {}, "fichas": {}}
+    base = "pi-opencode-worker-deepseek"
+    enviado = {f"uso:{base}": "apagado", f"modelo:{base}": "opencode/nuevo-free",
+               "agregar": f"worker:{base}", f"nuevo_modelo:worker:{base}": "opencode/nuevo-free",
+               f"nuevo_uso:worker:{base}": "a_pedido"}
+    html = web_config.pagina(todas, nada, "ficha.toml", "t", "No se guardó: x", catalogo=catalogo,
+                             enviado=enviado).decode()
+    assert "<option value=apagado selected>" in html and "<option value=a_pedido selected>" in html
+    assert "<option value='opencode/nuevo-free' selected>" in html
+    assert "<details class=entrada open>" in html and html.count("No se guardó: x") == 2

@@ -3,7 +3,8 @@
 El archivo (`~/.config/capataz/ajustes.json`, o el de CAPATAZ_AJUSTES) guarda:
   alias:  un nombre por combinación de máquina, rol y programa, para todos los proyectos;
   fichas: por cada ficha, el orden de sus agentes, el uso de cada uno (activo, a_pedido o apagado) y su modelo.
-Solo cambia alias, orden, uso y modelo de agentes que la ficha ya declara: nunca direcciones, claves ni rutas.
+Cambia alias, orden, uso y modelo de los agentes, y puede añadir agentes que copian a uno de la ficha (mismo servidor,
+misma máquina) con otro modelo. Nunca escribe direcciones, claves ni rutas.
 Cada lote lleva una copia tomada al lanzarlo, así que un cambio vale desde el siguiente lote.
 """
 from __future__ import annotations
@@ -57,6 +58,24 @@ def combinacion(agente: dict) -> str:
                      str(agente.get("herramienta"))))
 
 
+def _anadidos(lista: list[dict], propios: dict) -> list[dict]:
+    """Los agentes que Chris añadió en la web: copia de uno de la ficha con otro nombre y un solo rol."""
+    por_nombre = {a.get("nombre"): a for a in lista}
+    res = []
+    for nuevo in propios.get("nuevos") or []:
+        if not isinstance(nuevo, dict):
+            continue
+        base, nombre, rol = por_nombre.get(nuevo.get("base")), nuevo.get("nombre"), nuevo.get("rol")
+        if base is None or rol not in (base.get("roles") or []) or not isinstance(nombre, str) or nombre in por_nombre:
+            continue   # la ficha cambió y ya no está la base: el añadido se ignora
+        copia = {**base, "roles": [rol], "estado": "activo"}
+        copia.pop("a_pedido", None)
+        copia["nombre"] = nombre
+        por_nombre[nombre] = copia
+        res.append(copia)
+    return res
+
+
 def aplicar(datos: dict, nombre_ficha: str, ajustes: dict) -> dict:
     """La ficha con los ajustes encima. No modifica `datos`."""
     lista = datos.get("agente")
@@ -68,7 +87,7 @@ def aplicar(datos: dict, nombre_ficha: str, ajustes: dict) -> dict:
     modelos = [dict(m) for m in datos.get("modelo", []) if isinstance(m, dict)]
     proveedores: set = set()
     agentes = []
-    for original in lista:
+    for original in [*lista, *_anadidos(lista, propios)]:
         a = dict(original)
         alias = ajustes["alias"].get(combinacion(a))
         if alias:
