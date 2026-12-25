@@ -18,6 +18,7 @@ from capataz import puente
 from capataz.lote import Agente
 from capataz.opencode_api import ClienteOpenCode, ErrorApi, Limites, ResultadoTarea
 from capataz.revisor import Revision
+from capataz.turnos import Turnos
 
 from test_lote import (Revisor, Worker, accion_buena, estados, montar, paquete, repo,  # noqa: F401
                        revisar_con)
@@ -523,3 +524,19 @@ def test_un_error_en_una_entrada_sin_modelo_propio_tambien_pasa_al_suplente(tmp_
     lote.agentes["revisor"] = [Agente("pi-revisor", Revisor()), Agente("suplente", Revisor(), modelo="openrouter/p")]
     assert lote.ejecutar() == "terminado"
     assert all(not t["fallos"] for t in lote.p.estado["tareas"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="los cerrojos entre lotes son de Linux")
+def test_un_respaldo_en_una_maquina_con_otro_lote_se_salta(tmp_path, repo, paquete):
+    laptop, trabajador = remoto(tmp_path)
+    laptop.maquina = "laptop"
+    turnos = Turnos(tmp_path / "turnos")
+    lote, _ = montar(tmp_path, repo, paquete, {}, revisar=revisar_con("aprobado"), turnos=turnos, dev="pi")
+    lote.agentes["worker"] = [Agente("pi-worker", SinCupo(tmp_path / "trabajo"), maquina="pi"), laptop]
+    with turnos.cerrojo("maquina-laptop"):   # la laptop está con su propio lote
+        assert lote.correr() == "pausado"
+    assert laptop.transporte.envios == 0 and not lote.p.estado["tareas"][0]["fallos"]
+    assert lote.correr() == "terminado"      # ya libre: sigue allí
+    assert laptop.transporte.envios == 2
+    with turnos.intentar("maquina-laptop") as libre:
+        assert libre, "al terminar no la retiene"

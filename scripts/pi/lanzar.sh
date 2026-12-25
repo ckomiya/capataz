@@ -93,7 +93,8 @@ args = [e["LOTE"], "--repo", e["REPO"], "--trabajo", "/srv/trabajo-worker",
         "--modelo", "opencode/deepseek-v4.1-flash-free", "--modelo-respaldo", "opencode/mimo-v2.6-flash-free",
         "--modelo-revisor", "opencode/deepseek-v4.1-flash-free", "--modelo-revisor", "opencode/mimo-v2.6-flash-free",
         "--python", "/srv/venv-worker/bin/python", "--desde", e["DESDE"]]
-# Worker y revisor, en el orden de la ficha: el primero manda y los demás son respaldo.
+# Worker y revisor, en el orden de la ficha: el primero manda y los demás son respaldo. La lista de workers puede
+# mezclar máquinas: van primero los de la máquina elegida y detrás los de las otras (se saltan si tienen otro lote).
 res = Resultado()
 ficha = leer_toml(Path(e["RUTA_FICHA"]), res)
 if ficha is None:
@@ -103,8 +104,10 @@ agentes = ficha["agente"]
 for rol in ("worker", "revisor"):
     activos = [a for a in agentes if a.get("estado") == "activo" and a.get("herramienta") in ("opencode", "kilo", "claude")
                and rol in a.get("roles", [])]
-    nombres = [a["nombre"] for a in activos if rol == "revisor" or a.get("maquina") == e["DEV"]]
-    if not nombres:
+    if rol == "worker":
+        activos.sort(key=lambda a: a.get("maquina") != e["DEV"])   # estable: dentro de cada grupo, el orden de la ficha
+    nombres = [a["nombre"] for a in activos]
+    if not any(rol == "revisor" or (a.get("maquina") == e["DEV"] and not a.get("a_pedido")) for a in activos):
         otros = sorted({a.get("maquina", "") for a in activos} - {e["DEV"]})
         sys.exit(f"la ficha no tiene un agente activo para {rol} en «{e['DEV']}»"
                  + (f" (los hay en: {', '.join(otros)}; usa DEV=...)" if otros and rol == "worker" else ""))

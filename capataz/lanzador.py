@@ -186,7 +186,10 @@ def proyecto_de(datos: dict, casa: Path, traer_antes: bool = True, maquinas=None
     """La parte del catálogo de una ficha (ya con los ajustes encima)."""
     proyecto = datos["proyecto"]
     maquinas = list(maquinas) if maquinas is not None else sorted(_con_worker(datos), key=lambda m: (m != "pi", m))
-    res = {"proyecto": str(proyecto.get("nombre")), "maquinas": maquinas, "ocupadas": {}, "lotes": [], "aviso": ""}
+    principal = next((str(a.get("maquina")) for a in datos["agente"]
+                      if a.get("estado") == "activo" and not a.get("a_pedido") and "worker" in a.get("roles", [])), "")
+    res = {"proyecto": str(proyecto.get("nombre")), "maquinas": maquinas, "principal": principal, "ocupadas": {},
+           "lotes": [], "aviso": ""}
     clon = Path(os.path.expanduser(str(proyecto.get("clon") or "")))
     if not proyecto.get("clon") or not clon.is_dir():
         res["aviso"] = "Falta la copia del proyecto en la cuenta del capataz."

@@ -434,7 +434,8 @@ def _agentes(ficha: Path, nombres: list[str]) -> list:
                               inactividad_s=datos.get("inactividad_max_min", base.inactividad_s / 60) * 60)
         nota = ("usa tu plan Pro" if datos["herramienta"] == "claude" else "lento") if a_pedido else ""
         res.append(_lote.Agente(nombre, cliente, transporte, datos.get("modelo"), _etiqueta(datos),
-                                datos.get("api"), a_pedido, limites, nota))
+                                datos.get("api"), a_pedido, limites, nota,
+                                datos.get("maquina")))
     return res
 
 

@@ -367,6 +367,10 @@ alta (`sudo sh scripts/pi/alta_deepseek.sh` para DeepSeek); los de pago o sin pr
 Con **Añadir agente** se suma otro worker o revisor en una máquina que ya tiene OpenCode, eligiendo su modelo y, si
 quieres, un nombre; los añadidos se pueden quitar.
 
+Cada proyecto tiene **una sola lista de workers**, que puede mezclar máquinas: el primero activo es el principal y los
+demás son respaldo. Al pulsar «Ejecutar» viene elegida la máquina del principal; si eliges otra, sus agentes pasan
+delante. Un respaldo en una máquina que está con otro lote se salta.
+
 Cada modelo dice de dónde viene (OpenCode, Kilo, DeepSeek…) y si es gratis, de pago o local.
 
 En **Proyectos**, un agente cuyo modelo ya no ofrece su servidor OpenCode sale como **No disponible** (lo revisa

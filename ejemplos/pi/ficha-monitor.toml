@@ -157,6 +157,35 @@ carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "7.11.2"
 modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
 
+# La laptop (con el puente): apagados hasta que los actives en la web.
+[[agente]]
+nombre = "laptop-opencode-worker-deepseek"
+alias = "CÓNDOR"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "retirado"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+version_opencode = "1.19.6"
+modelo = "opencode/deepseek-v4.1-flash-free"
+
+[[agente]]
+nombre = "laptop-opencode-worker"
+alias = "CÓNDOR"
+maquina = "laptop"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "retirado"
+api = "http://127.0.0.1:4098"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
+version_opencode = "1.19.6"
+modelo = "opencode/mimo-v2.6-flash-free"
+
 [[modelo]]
 id = "deepseek/deepseek-chat"
 grupo_cupo = "deepseek-pago"

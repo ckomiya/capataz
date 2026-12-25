@@ -72,8 +72,8 @@ def fichas(carpeta: Path) -> dict[str, dict]:
 
 
 def _workers_y_revisor(datos: dict) -> set:
-    """Las filas que deben tener principal: (rol, máquina) para worker y el revisor en general."""
-    return {(rol, a.get("maquina") if rol == "worker" else "") for a in datos["agente"]
+    """Los roles que tienen principal (en cualquier máquina)."""
+    return {rol for a in datos["agente"]
             if a.get("estado") == "activo" and not a.get("a_pedido") for rol in a.get("roles", [])}
 
 
@@ -82,8 +82,7 @@ def comprobar(carpeta: Path, nuevos: dict) -> str:
     for nombre, datos in fichas(carpeta).items():
         faltan = _workers_y_revisor(datos) - _workers_y_revisor(ajustes.aplicar(datos, nombre, nuevos))
         if faltan:
-            rol, maquina = sorted(faltan)[0]
-            return f"{nombre}: quedaría sin principal el {rol}" + (f" de «{nombre_maquina(maquina)}»" if maquina else "")
+            return f"{nombre}: quedaría sin principal el {sorted(faltan)[0]}"
         res = validar_ficha(Path(carpeta) / nombre, nuevos)
         sin_ajustes = validar_ficha(Path(carpeta) / nombre, {"alias": {}, "fichas": {}})
         nuevos_errores = [e for e in res.errores if e not in sin_ajustes.errores]
@@ -255,13 +254,13 @@ def _uso(agente: dict) -> str:
 
 
 def _filas(agentes: list[dict]) -> list[list[dict]]:
-    """Los agentes por (rol, máquina), en su orden."""
+    """Los agentes por rol, en su orden: cada lista puede mezclar máquinas."""
     filas: dict = {}
     for a in agentes:
         for rol in a.get("roles", []):
             if rol in NOMBRES_ROL:
-                filas.setdefault((rol, a.get("maquina")), []).append(a)
-    return [filas[k] for k in sorted(filas, key=lambda k: (k[0] != "worker", str(k[1])))]
+                filas.setdefault(rol, []).append(a)
+    return [filas[k] for k in sorted(filas, key=lambda k: k != "worker")]
 
 
 # --- página --------------------------------------------------------------------------------------------
@@ -392,9 +391,8 @@ def _marcar(selector: str, valor: str | None) -> str:
     return selector.replace(" selected", "").replace(buscada, buscada + " selected")
 
 
-def _alta(datos: dict, fila: list[dict], catalogo: dict, nombre: str, enviado: dict[str, str]) -> str:
-    """El desplegable «Añadir agente» de una fila (rol y máquina)."""
-    rol = fila[0]["roles"][0]
+def _alta(datos: dict, fila: list[dict], rol: str, catalogo: dict, nombre: str, enviado: dict[str, str]) -> str:
+    """El desplegable «Añadir agente» de un rol en una máquina (`fila`: los que ya hay ahí)."""
     base = _base_para_copiar(fila, {a["nombre"] for a in datos["agente"]})
     if base is None:
         return ""
@@ -426,7 +424,7 @@ def _alta(datos: dict, fila: list[dict], catalogo: dict, nombre: str, enviado: d
             valor = escape(enviado.get(f"{campo}:{rol}:{base['nombre']}", ""))
             cuerpo = cuerpo.replace(f"<option value='{valor}'>", f"<option value='{valor}' selected>").replace(
                 f"<option value={valor}>", f"<option value={valor} selected>") if valor else cuerpo
-    return f"<details class=entrada{abierto}><summary>Añadir agente</summary>{cuerpo}</details>"
+    return f"<details class=entrada{abierto}><summary>Añadir agente en {escape(maquina)}</summary>{cuerpo}</details>"
 
 
 def _selector_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str, base: str | None = None) -> str:
@@ -462,7 +460,7 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
     bases = {n["nombre"]: n["base"] for n in _nuevos_de(actuales, nombre)}
     for fila in _filas(agentes):
         rol = fila[0]["roles"][0]
-        partes.append(f"<h2>{NOMBRES_ROL[rol]} · {escape(nombre_maquina(fila[0].get('maquina')))}</h2>")
+        partes.append(f"<h2>{NOMBRES_ROL[rol]}</h2>")
         puesto = 0
         for i, a in enumerate(fila):
             uso, ident = _uso(a), escape(a["nombre"])
@@ -486,13 +484,15 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
                 + ("<span class='marca caido'>No disponible</span>" if a["nombre"] in faltan else "") + "<br>"
                 + _marcar(_selector_de_modelo(todas[nombre], a, catalogo or {}, nombre, bases.get(a["nombre"])),
                           enviado.get(f"modelo:{a['nombre']}")) + "<br>"
-                f"<span class=suave>{escape(str(a.get('herramienta')))} · {ident}</span>"
+                f"<span class=suave>{escape(nombre_maquina(a.get('maquina')))} · {escape(str(a.get('herramienta')))} · {ident}</span>"
                 + (f" <button name=quitar value='{ident}' aria-label='Quitar {ident}'>Quitar</button>"
                    if a["nombre"] in bases else "") + "</div>"
                 f"<select name='uso:{ident}' aria-label='Uso de {ident}'>"
                 + "".join(f"<option value={u}{' selected' if u == enviado.get(f"uso:{a['nombre']}", uso) else ''}>{NOMBRES_USO[u]}</option>" for u in opciones)
                 + "</select></div>")
-        partes.append(_alta(todas[nombre], fila, catalogo or {}, nombre, enviado))
+        for maquina in dict.fromkeys(a.get("maquina") for a in sorted(fila, key=lambda a: str(a.get("maquina")) != "pi")):
+            partes.append(_alta(todas[nombre], [a for a in fila if a.get("maquina") == maquina], rol,
+                                catalogo or {}, nombre, enviado))
     if "<select class=modelo" in "".join(partes):
         marcada = " checked" if "confirmo" in enviado else ""
         partes.append(f"<p><label><input type=checkbox name=confirmo value=1{marcada}> Confirmo usar un modelo de pago "
@@ -547,8 +547,8 @@ def pagina_lotes(todas: dict[str, dict], nombre: str, catalogo: dict, esperando:
             ocultos = (f"<input type=hidden name=ficha value='{escape(nombre)}'>"
                        f"<input type=hidden name=lote value='{ident}'>")
             if estado == "pendiente" and not lote["bloqueo"]:
-                opciones = "".join(f"<option value='{escape(m)}'>{escape(nombre_maquina(m))}</option>"
-                                   for m in datos["maquinas"])
+                opciones = "".join(f"<option value='{escape(m)}'{' selected' if m == datos.get('principal') else ''}>"
+                                   f"{escape(nombre_maquina(m))}</option>" for m in datos["maquinas"])
                 partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=ejecutar>"
                               f"<select name=dev aria-label='Máquina para {ident}'>{opciones}</select> "
                               "<button class=primario>Ejecutar</button></form>")
