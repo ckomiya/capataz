@@ -13,6 +13,12 @@ Pi:      lanzar.sh -> worker -> pruebas -> revisor -> rama lote-L-001 -> aviso p
 
 Uso diario: [El analista](#el-analista-de-tus-funciones-a-un-lote-paso-6g). Instalación: [en una Pi](#instalación-en-una-pi). Cambiar de agente: [alta y baja](#alta-y-baja-de-un-agente).
 
+## Cómo se ve
+
+El monitor (un repositorio aparte) muestra quién tiene la posta, qué workers y revisores están ocupados y el avance del lote. Captura con datos inventados:
+
+<img src="imagenes/monitor.png" alt="Monitor del capataz: workers y revisores, y la posta de un lote en revisión" width="600">
+
 ## Antes de usarlo
 
 - **Es un proyecto personal y experimental**, hecho para una Raspberry Pi concreta. No tiene soporte ni garantías.
