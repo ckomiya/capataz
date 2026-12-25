@@ -214,7 +214,10 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str], 
         ocupados, n = {a["nombre"] for a in vista} | de_la_ficha, 1
         while (nuevo := f"{agente.get('maquina')}-{rol}-extra{n}") in ocupados:
             n += 1
-        anadidos.append({"nombre": nuevo, "base": base, "rol": rol})
+        alias = formulario.get(f"nuevo_nombre:{rol}:{base}", "").strip()
+        if alias and not ajustes.ALIAS_VALIDO.fullmatch(alias):
+            raise ValueError(f"nombre no válido: «{alias}» (hasta 20 letras, números, espacios o guiones)")
+        anadidos.append({"nombre": nuevo, "base": base, "rol": rol, **({"alias": alias} if alias else {})})
         elegidos[nuevo], usos[nuevo] = modelo, uso
     if "quitar" in formulario:
         fuera = formulario["quitar"]
@@ -408,7 +411,10 @@ def _alta(datos: dict, fila: list[dict], catalogo: dict, nombre: str, enviado: d
         cuerpo = "<p class=suave>Ahora no hay otro modelo disponible en esa máquina.</p>"
     else:
         usos = ("activo", "a_pedido") if rol == "worker" else ("activo",)
-        cuerpo = (f"<p><select class=modelo name='nuevo_modelo:{clave}' aria-label='Modelo del agente nuevo'>"
+        escrito = escape(enviado.get(f"nuevo_nombre:{clave}", ""))
+        cuerpo = (f"<p><input type=text name='nuevo_nombre:{clave}' maxlength=20 value='{escrito}' "
+                  "placeholder='Nombre (opcional)' aria-label='Nombre del agente nuevo'></p>"
+                  f"<p><select class=modelo name='nuevo_modelo:{clave}' aria-label='Modelo del agente nuevo'>"
                   + "".join(f"<option value='{escape(m)}'>{escape(_etiqueta(datos, m, v))}</option>"
                             for m, v in opciones.items())
                   + f"</select> <select name='nuevo_uso:{clave}' aria-label='Uso del agente nuevo'>"

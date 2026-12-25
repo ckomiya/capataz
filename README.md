@@ -364,8 +364,8 @@ En **Proyectos** se elige el modelo de cada agente entre los gratuitos que ofrec
 alta (`sudo sh scripts/pi/alta_deepseek.sh` para DeepSeek); los de pago o sin probar piden confirmación. El agente
 `pi-pago-worker` viene apagado: ponlo «A pedido» para que solo entre si lo eliges en «Elegir agente».
 
-Con **Añadir agente** se suma otro worker o revisor en una máquina que ya tiene OpenCode, eligiendo su modelo; los
-añadidos se pueden quitar.
+Con **Añadir agente** se suma otro worker o revisor en una máquina que ya tiene OpenCode, eligiendo su modelo y, si
+quieres, un nombre; los añadidos se pueden quitar.
 
 Cada modelo dice de dónde viene (OpenCode, Kilo, DeepSeek…) y si es gratis, de pago o local.
 
