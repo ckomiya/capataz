@@ -90,8 +90,8 @@ e, destino = os.environ, sys.argv[1]
 args = [e["LOTE"], "--repo", e["REPO"], "--trabajo", "/srv/trabajo-worker",
         "--pizarra", os.path.abspath(e["PIZARRA"]),
         "--ficha", e["FICHA"], "--reglas", os.path.join(os.path.dirname(e["FICHA"]), "reglas.toml"),
-        "--modelo", "opencode/deepseek-v4.1-flash-free", "--modelo-respaldo", "opencode/subq-savant-1.4-free",
-        "--modelo-revisor", "opencode/deepseek-v4.1-flash-free", "--modelo-revisor", "opencode/subq-savant-1.4-free",
+        "--modelo", "opencode/deepseek-v4.1-flash-free", "--modelo-respaldo", "opencode/mimo-v2.6-flash-free",
+        "--modelo-revisor", "opencode/deepseek-v4.1-flash-free", "--modelo-revisor", "opencode/mimo-v2.6-flash-free",
         "--python", "/srv/venv-worker/bin/python", "--desde", e["DESDE"]]
 # Worker y revisor, en el orden de la ficha: el primero manda y los demás son respaldo.
 res = Resultado()

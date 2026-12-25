@@ -266,7 +266,7 @@ def test_marca_el_modelo_que_el_servidor_ya_no_ofrece(mundo, monkeypatch):
     assert catalogo["proyectos"]["ficha.toml"]["sin_modelo"] == ["pi-opencode-worker", "pi-opencode-revisor"]
     todas = web_config.fichas(fichas)
     html = web_config.pagina(todas, {"alias": {}, "fichas": {}}, "ficha.toml", "t", catalogo=catalogo).decode()
-    assert html.count(">No disponible<") == 2 and "subq-savant-1.4 (pi-opencode-worker)" in html
+    assert html.count(">No disponible<") == 2 and "mimo-v2.6-flash (pi-opencode-worker)" in html
     monkeypatch.setattr(lanzador, "modelos_del_servidor", lambda ficha, agente: None)   # servidor apagado
     lanzador.refrescar(fichas, casa)
     catalogo = json.loads((lanzador.carpeta(casa) / "catalogo.json").read_text(encoding="utf-8"))
