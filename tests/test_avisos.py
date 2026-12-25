@@ -73,6 +73,7 @@ class Falso:
 
     def cerrar(self):
         self.servidor.shutdown()
+        self.servidor.server_close()   # sin esto el puerto queda abierto y cada llamada espera su límite
 
 
 @pytest.fixture

@@ -126,6 +126,7 @@ class Falso:
 
     def cerrar(self):
         self.servidor.shutdown()
+        self.servidor.server_close()   # sin esto el puerto queda abierto y cada llamada espera su límite
 
 
 @pytest.fixture
@@ -311,11 +312,17 @@ def test_cli_permisos_con_reglas_malas(orquesta, capsys):
     assert main(["permisos", str(r)]) == 1
 
 
-def test_cli_modelos_y_tarea(entorno, capsys):
+def test_cli_modelos_y_tarea(entorno, capsys, monkeypatch):
     ficha, _ = entorno
+    original = ClienteOpenCode.__post_init__
+
+    def sin_esperas(self):   # reloj de mentira: los sondeos de 3 s no se esperan de verdad
+        original(self)
+        r = Reloj()
+        self.reloj, self.dormir = r, r.dormir
+    monkeypatch.setattr(ClienteOpenCode, "__post_init__", sin_esperas)
     assert main(["opencode", "modelos", "--ficha", str(ficha)]) == 0
     assert "deepseek-v4.1-flash-free   (gratuito)" in capsys.readouterr().out
-    # La tarea usa el reloj real: el guion "responde" termina tras unos sondeos de 3 s.
     assert main(["opencode", "tarea", "--ficha", str(ficha), "--modelo", "opencode/grande", "--texto", "hola"]) == 0
     salida = capsys.readouterr().out
     assert "Estado: terminada" in salida and "Tokens: sin datos" in salida
