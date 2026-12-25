@@ -64,7 +64,9 @@ def candidatos(todas: dict[str, dict], catalogo: dict) -> dict[str, dict[str, tu
     for ficha in sorted(todas, key=lambda n: (n != "ficha.toml", n)):
         listas = ((catalogo.get("proyectos") or {}).get(ficha) or {}).get("modelos") or {}
         for a in todas[ficha].get("agente", []):
-            if a.get("maquina") != "pi" or a.get("estado") != "activo" or a.get("herramienta") not in ("opencode", "kilo"):
+            # los de Kilo también apagados: se examinan antes de decidir si vuelven
+            if a.get("maquina") != "pi" or a.get("herramienta") not in ("opencode", "kilo") or (
+                    a.get("estado") != "activo" and a.get("herramienta") != "kilo"):
                 continue
             for tipo in TIPOS:
                 if tipo in a.get("roles", []):
@@ -126,9 +128,9 @@ def juicio(tipo: str, codigo: int, salida: str) -> str:
     return f"{bien} de {juzgados}" + (f" ({casos - juzgados} sin juicio)" if juzgados < casos else "")
 
 
-def _examinar(tipo: str, ficha: Path, agente: str, modelo: str, correr) -> str:
+def _examinar(tipo: str, ficha: Path, agente: str, modelo: str, correr, apagado: bool = False) -> str:
     orden = [sys.executable, "-u", str(RAIZ / "scripts" / SCRIPTS[tipo]), "--ficha", str(ficha), "--agente", agente,
-             "--modelo", modelo, "--python", PYTHON_PRUEBAS]
+             "--modelo", modelo, "--python", PYTHON_PRUEBAS] + (["--cualquiera"] if apagado else [])
     try:
         r = correr(orden, cwd=str(RAIZ), capture_output=True, check=False, timeout=LIMITE_S)
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -163,7 +165,9 @@ def cumplir(casa: Path, carpeta_fichas: Path, todas: dict[str, dict], catalogo: 
                 _escribir(carpeta(casa) / "en_curso.json",
                           {"texto": f"Examinando {modelo} como {tipo} ({hechas + 1} de {len(pruebas)})…"})
                 ficha, agente = disponibles[modelo][tipo]
-                texto = _examinar(tipo, Path(carpeta_fichas) / ficha, agente, modelo, correr)
+                apagado = any(a.get("nombre") == agente and a.get("estado") != "activo"
+                              for a in todas[ficha].get("agente", []))
+                texto = _examinar(tipo, Path(carpeta_fichas) / ficha, agente, modelo, correr, apagado)
                 todos = resultados(casa)
                 todos.setdefault(modelo, {})[tipo] = {"fecha": (hoy or datetime.date.today()).isoformat(),
                                                       "texto": texto}

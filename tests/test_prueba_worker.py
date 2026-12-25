@@ -29,7 +29,7 @@ def guion(monkeypatch, tmp_path):
             return ResultadoTarea("terminada", 1.0, "", "s", "")
 
     monkeypatch.setattr(modulo, "cliente_desde_ficha",
-                        lambda ficha, agente: (Worker(), {"api": "http://x", "carpeta_trabajo": str(carpeta)}))
+                        lambda ficha, agente, **_: (Worker(), {"api": "http://x", "carpeta_trabajo": str(carpeta)}))
     monkeypatch.setattr(modulo, "esperar_servidor", lambda api: None)
     return modulo
 

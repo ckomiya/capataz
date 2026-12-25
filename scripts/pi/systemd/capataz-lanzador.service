@@ -1,8 +1,8 @@
 [Unit]
 Description=capataz: cumple las solicitudes de «Ejecutar» de la web
-# Los dos servidores de OpenCode quedan encendidos: sin ellos no se sabe qué modelos ofrecen fuera de un lote.
-Wants=network-online.target opencode-worker.service opencode-revisor.service
-After=network-online.target opencode-worker.service opencode-revisor.service
+# Los servidores de OpenCode y de Kilo quedan encendidos: sin ellos no se sabe qué modelos ofrecen fuera de un lote.
+Wants=network-online.target opencode-worker.service opencode-revisor.service kilo-worker.service kilo-revisor.service
+After=network-online.target opencode-worker.service opencode-revisor.service kilo-worker.service kilo-revisor.service
 
 [Service]
 User=capataz

@@ -171,6 +171,7 @@ def esperar_servidor(api: str, segundos: int = 60) -> None:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--ficha", type=Path, default=RAIZ / "ejemplos" / "pi" / "ficha-monitor.toml")
+    p.add_argument("--cualquiera", action="store_true", help="usar el agente aunque esté apagado en la ficha")
     p.add_argument("--agente", default="pi-openrouter-revisor")
     p.add_argument("--modelo", help="probar otro modelo en el mismo servidor, sin tocar la ficha")
     p.add_argument("--python")
@@ -191,7 +192,7 @@ def main(argv=None) -> int:
                     print(informe(v))
             return 1 if mal else 0
         try:
-            cliente, agente = cliente_desde_ficha(a.ficha, a.agente)
+            cliente, agente = cliente_desde_ficha(a.ficha, a.agente, cualquiera=a.cualquiera)
             esperar_servidor(agente["api"])
         except ErrorApi as e:
             print(f"ERROR  {e}")

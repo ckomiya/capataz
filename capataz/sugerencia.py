@@ -45,6 +45,19 @@ def sugerir(modelos: list[str], hechos: dict, bolsas: dict) -> dict:
     return {"worker": worker, "respaldo": respaldo, "revisores": revisores[:MAX_REVISORES]}
 
 
+def por_bolsa(modelos: list[str], hechos: dict, bolsas: dict) -> dict[str, dict]:
+    """{bolsa: {worker: el que aprobó más rápido, revisores: todos los que acertaron todo (empatan)}}."""
+    grupos: dict[str, list[str]] = {}
+    for m in sorted(modelos):
+        grupos.setdefault(bolsa_de(m, bolsas), []).append(m)
+    res = {}
+    for bolsa, suyos in grupos.items():
+        workers = sorted((s, m) for m in suyos if (s := segundos_worker(hechos, m)) is not None)
+        res[bolsa] = {"worker": workers[0][1] if workers else None,
+                      "revisores": [m for m in suyos if aprobo_revisor(hechos, m)]}
+    return res
+
+
 def misma_bolsa(worker: str | None, revisores: list[str], bolsas: dict) -> str:
     """La bolsa que comparten el worker y todos los revisores que pueden juzgarlo; '' si no es así."""
     otros = [r for r in revisores if r != worker]   # nadie revisa lo que programó con su mismo modelo

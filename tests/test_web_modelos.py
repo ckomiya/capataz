@@ -78,5 +78,6 @@ def test_sugerencia_y_cupo_aparte_en_la_pagina(tmp_path):
     (tmp_path / "bolsas.toml").write_text(bolsas, encoding="utf-8")
     texto = web_modelos.pagina(tmp_path, web_config.fichas(PI), ajustes.leer(),
                                _catalogo("opencode/uno-free", "opencode/dos-free"), hoy=HOY, casa=casa).decode()
-    assert "Worker: uno<" in texto and "Respaldo: dos<" in texto and "Revisor: dos<" in texto
+    assert "Worker: uno (aprobó en 12 s)" in texto and "Worker: dos (aprobó en 40 s)" in texto and "Revisor: dos (6 de 6)" in texto
+    assert "Para usar: worker <b>uno</b>; respaldo <b>dos</b>; revisores <b>dos</b>." in texto
     assert "cupo aparte: dos" in texto and "Su propio tope diario" in texto

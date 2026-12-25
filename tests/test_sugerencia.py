@@ -32,3 +32,9 @@ def test_misma_bolsa():
     assert sugerencia.misma_bolsa("zen/a", ["zen/b", "zen/promo"], BOLSAS) == ""
     assert sugerencia.misma_bolsa("zen/a", ["zen/a"], BOLSAS) == ""          # no hay quién lo revise: otro aviso
     assert sugerencia.misma_bolsa("llamacpp/a", ["llamacpp/b"], BOLSAS) == ""  # sin cuota que se agote
+
+
+def test_lo_mejor_de_cada_bolsa():
+    hechos = _hechos(a=("aprobó (30 s)", "6 de 6"), b=("aprobó (20 s)", "6 de 6"), promo=("no aprobó", None))
+    assert sugerencia.por_bolsa(list(hechos), hechos, BOLSAS) == {
+        "zen": {"worker": "zen/b", "revisores": ["zen/a", "zen/b"]}, "promo": {"worker": None, "revisores": []}}
