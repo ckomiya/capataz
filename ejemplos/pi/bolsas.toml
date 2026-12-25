@@ -23,7 +23,7 @@ proveedor = "kilo"
 nombre = "Kilo"
 cuota = "Una por conexión a internet (IP): 200 pedidos por hora para todos los gratuitos."
 seguridad = "documentado"
-fuente = "https://github.com/Kilo-Org/kilocode/blob/main/packages/kilo-docs/pages/gateway/usage-and-billing.md"
+fuente = "https://kilo.ai/docs/gateway/usage-and-billing"
 
 [[bolsa]]
 proveedor = "llamacpp"
@@ -62,6 +62,10 @@ privacidad = "Solo para probar: se registra. No enviar datos personales ni confi
 [[modelo]]
 id = "opencode/hy4-flash-free"
 privacidad = "Sin retención ni entrenamiento."
+
+[[modelo]]
+id = "opencode/jev-1.13-free"
+privacidad = "Sin retención ni entrenamiento (regla general de Zen)."
 
 [[modelo]]
 id = "opencode/muse-ember-1.1-free"
