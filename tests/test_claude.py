@@ -208,3 +208,16 @@ def test_el_monitor_recibe_cuales_agentes_son_a_pedido():
     assert [a["nombre"] for a in workers if a.get("a_pedido")] == ["pi-local-worker"]
     _, agentes = cli._quienes(ficha, ["pi-opencode-worker", "pi-local-worker"], [])
     assert [a.get("a_pedido", False) for a in agentes if a["rol"] == "worker"] == [False, True]
+
+
+def test_la_pi_sabe_si_la_laptop_tiene_claude(tmp_path, puente_con_claude):
+    url, _, _ = puente_con_claude
+    assert claude_code.ClienteClaude(url, "clave").disponibilidad() == "disponible"
+    assert claude_code.ClienteClaude(url, "otra").disponibilidad() == ""
+    sin = puente.servidor_carpeta(0, tmp_path, "clave")
+    threading.Thread(target=sin.serve_forever, daemon=True).start()
+    cliente = claude_code.ClienteClaude(f"http://127.0.0.1:{sin.server_address[1]}", "clave")
+    assert cliente.disponibilidad() == "sin_claude"
+    sin.shutdown()
+    sin.server_close()
+    assert cliente.disponibilidad() == "apagado"

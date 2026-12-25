@@ -133,6 +133,8 @@ def servidor_carpeta(puerto: int, trabajo: Path, clave: str, antes_de_cambiar=la
         def do_GET(self):
             if not self._permitido():
                 return
+            if self.path == "/claude":  # la Pi pregunta si aquí hay Claude Code
+                return self._json({"disponible": claude is not None})
             ident = self._tarea_claude()
             if ident is not None:
                 estado = claude.estado(ident)

@@ -7,16 +7,20 @@ from __future__ import annotations
 
 import copy
 from html import escape
+import time
 from pathlib import Path
 
 from . import ajustes, equipos
 from .ficha import validar_ficha
 from .lote import mismo_modelo
-from .web_config import (SUBIR, _aviso, _documento, _etiqueta, _lotes_de, _menu, _modelo_corto, _salir,
+from .web_config import (CATALOGO_VIEJO_S, SUBIR, _aviso, _documento, _etiqueta, _lotes_de, _menu, _modelo_corto, _salir,
                          fichas, nombre_maquina, opciones_de_modelo)
 
 MODOS = {"solo": "Entra solo", "a_pedido": "Solo si lo pides"}
 PROGRAMAS = {"opencode": "OpenCode", "kilo": "Kilo", "claude": "Claude Code"}
+# Lo que contestó el puente de la máquina: (texto, clase de la marca)
+CLAUDE = {"disponible": ("Disponible", "principal"), "apagado": ("Puente apagado", "caido"),
+          "sin_claude": ("No hay Claude Code en esa máquina", "caido")}
 MAX_WORKERS = MAX_REVISORES = 8
 MAX_MIEMBROS = 8
 
@@ -38,6 +42,8 @@ def opciones(todas: dict[str, dict], catalogo: dict, rol: str) -> dict[str, tupl
                 miembro = {"maquina": maquina, "programa": programa, "modelo": modelo}
                 texto = (f"{nombre_maquina(maquina)} · {PROGRAMAS[programa]} — "
                          f"{_etiqueta(datos, modelo, marca, programa)}")
+                if programa == "claude":
+                    texto += f" · {_claude(catalogo, miembro)[0]}"
                 res.setdefault(f"{maquina}|{programa}|{modelo}", (miembro, texto, marca))
     return dict(sorted(res.items(), key=lambda par: (par[1][0]["maquina"] != "pi", par[1][0]["maquina"], par[1][1])))
 
@@ -251,7 +257,17 @@ def _texto_miembro(todas: dict, miembro: dict) -> tuple[str, str]:
     return f"{nombre_maquina(miembro['maquina'])} · {PROGRAMAS.get(programa, programa)}", modelo
 
 
+def _claude(catalogo: dict, miembro: dict) -> tuple[str, str]:
+    """(texto, clase) de Claude Code en esa máquina; sin datos recientes no se afirma que esté."""
+    reciente = time.time() - float(catalogo.get("hora") or 0) <= CATALOGO_VIEJO_S
+    estado = (catalogo.get("claude") or {}).get(miembro["maquina"]) if reciente else None
+    return CLAUDE.get(estado, ("Disponibilidad: sin datos", "pedido"))
+
+
 def _caido(todas: dict, catalogo: dict, miembro: dict) -> str:
+    if miembro["programa"] == "claude":
+        texto, clase = _claude(catalogo, miembro)
+        return f"<span class='marca {clase}'>{texto}</span>"
     return "<span class='marca caido'>No disponible</span>" if no_disponible(todas, catalogo, miembro) else ""
 
 

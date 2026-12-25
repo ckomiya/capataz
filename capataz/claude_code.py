@@ -141,19 +141,28 @@ class ClienteClaude:
         self.url, self.clave, self.reloj, self.dormir = url.rstrip("/"), clave, reloj, dormir
         self._auth = "Basic " + base64.b64encode(f"opencode:{clave}".encode()).decode()
 
-    def pedir(self, metodo: str, ruta: str, cuerpo: dict | None = None):
+    def pedir(self, metodo: str, ruta: str, cuerpo: dict | None = None, espera: float = 60):
         """(código, diccionario). Código None si nadie contesta."""
         datos = None if cuerpo is None else json.dumps(cuerpo).encode("utf-8")
         req = urllib.request.Request(self.url + ruta, data=datos, method=metodo)
         req.add_header("Authorization", self._auth)
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=espera) as r:
                 d = json.loads(r.read() or b"{}")
                 return r.status, d if isinstance(d, dict) else {}
         except urllib.error.HTTPError as e:
             return e.code, {}
         except Exception:  # red, tiempo, respuesta cortada
             return None, {}
+
+    def disponibilidad(self) -> str:
+        """«disponible», «sin_claude», «apagado» (el puente no contesta) o «» (puente viejo u otra respuesta)."""
+        codigo, d = self.pedir("GET", "/claude", espera=5)
+        if codigo is None:
+            return "apagado"
+        if codigo != 200 or not isinstance(d.get("disponible"), bool):
+            return ""
+        return "disponible" if d["disponible"] else "sin_claude"
 
     def abortar(self, sid: str) -> bool:
         return self.pedir("DELETE", f"/claude/{sid}")[0] == 200
