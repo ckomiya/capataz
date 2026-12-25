@@ -5,7 +5,7 @@ etapa = "crecimiento"         # mvp | crecimiento | mantenimiento
 criticidad = "prototipo"      # prototipo | critico
 prioridad = "cuota"           # cuota | rapidez
 cuota_max_lote = 200000       # tokens ponderados de Claude por lote
-proveedores_permitidos = ["opencode", "openrouter", "llamacpp", "deepseek", "claude"]
+proveedores_permitidos = ["opencode", "kilo", "openrouter", "llamacpp", "deepseek", "claude"]
 rama_principal = "master"
 hogar_control = "pi"          # máquina donde vive el capataz
 remoto = "git@github.com:ckomiya/tokenscope.git"
@@ -22,7 +22,8 @@ disponibilidad = "siempre"
 
 # El orden de los agentes es el orden de preferencia de cada rol: si uno se queda sin cupo, mudo o sin respuesta,
 # sigue el siguiente. Dos entradas con la misma «api» son el mismo servidor con otro modelo.
-# Los mismos agentes y modelos que ficha-monitor.toml (sin Kilo): si cambian allá, cambiarlos aquí.
+# Los mismos agentes y modelos que ficha-monitor.toml con Kilo retirado: si cambian allá, cambiarlos aquí.
+# Kilo corre en la Pi y sus modelos gratuitos pueden registrar lo que reciben: nada de claves ni datos personales.
 
 [[maquina]]
 nombre = "laptop"
@@ -89,6 +90,19 @@ version_opencode = "1.19.6"
 modelo = "deepseek/deepseek-chat"
 
 [[agente]]
+nombre = "pi-kilo-worker"
+alias = "TALOS"
+maquina = "pi"
+herramienta = "kilo"
+roles = ["worker"]
+estado = "retirado"   # 24 dic: el modelo gratuito de Kilo (Nemotron) falla dos días seguidos
+api = "http://127.0.0.1:4296"
+clave_api_archivo = "~/.config/capataz/kilo_clave_worker"
+carpeta_trabajo = "/srv/trabajo-worker"
+version_opencode = "7.11.2"
+modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
+
+[[agente]]
 nombre = "pi-openrouter-revisor"   # el mismo servidor que pi-opencode-revisor, con un modelo de OpenRouter
 alias = "ARGOS"
 maquina = "pi"
@@ -126,6 +140,19 @@ clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la cla
 carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
 modelo = "opencode/mimo-v2.6-flash-free"
+
+[[agente]]
+nombre = "pi-kilo-revisor"
+alias = "MINOS"
+maquina = "pi"
+herramienta = "kilo"
+roles = ["revisor"]
+estado = "retirado"   # 24 dic: el modelo gratuito de Kilo (Nemotron) falla dos días seguidos
+api = "http://127.0.0.1:4297"
+clave_api_archivo = "~/.config/capataz/kilo_clave_revisor"
+carpeta_trabajo = "/srv/revisor-trabajo"
+version_opencode = "7.11.2"
+modelo = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
 
 # La laptop (con el puente): apagados hasta que los actives en la web.
 [[agente]]
@@ -231,3 +258,10 @@ sistema = "windows"
 canal = "telegram"
 token_archivo = "~/.config/capataz/telegram_token"
 chat_id_archivo = "~/.config/capataz/telegram_chat_id"   # el número de tu chat con el bot; solo ese chat manda
+
+[[modelo]]
+id = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free"
+grupo_cupo = "kilo-gratis"
+gratuito = true
+aprobado = true
+roles = ["worker", "revisor"]
