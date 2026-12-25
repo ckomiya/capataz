@@ -106,7 +106,7 @@ def _equipos_cmd(a) -> int:
     from . import ajustes, equipos, web_config
     carpeta = a.carpeta or Path(__file__).resolve().parent.parent / "ejemplos" / "pi"
     try:
-        modelo = equipos.convertir(web_config.fichas(carpeta), ajustes.leer())
+        modelo = equipos.modelo_de(web_config.fichas(carpeta), ajustes.leer())
     except (OSError, ValueError) as e:
         print(f"ERROR  {e}")
         return 5

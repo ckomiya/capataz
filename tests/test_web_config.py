@@ -8,92 +8,117 @@ from urllib.parse import urlencode
 
 import pytest
 
-from capataz import ajustes, cli, equipo, web_config
+from capataz import ajustes, cli, equipos, web_config, web_equipos
 from capataz.comun import Resultado
 from capataz.ficha import leer_toml, validar_ficha
 
 PI = Path(__file__).resolve().parent.parent / "ejemplos" / "pi"
 FICHA = "ficha-monitor.toml"
-PRINCIPAL, RESPALDO, LOCAL = "pi-opencode-worker-deepseek", "pi-opencode-worker", "pi-local-worker"
 
 
-def workers(nombre=FICHA):
-    return [a for a in leer_toml(PI / nombre, Resultado())["agente"] if a["roles"] == ["worker"] and a["estado"] == "activo"]
+BASE = "ficha.toml"   # el proyecto gastos-exp
+MIMO, CLAUDE = "laptop|opencode|opencode/mimo-v2.6-flash-free", "laptop|claude|claude/sonnet"
 
 
-def cambio(**campos):
-    nuevos = web_config.cambiar(ajustes.leer(), web_config.fichas(PI), {"ficha": FICHA, **campos})
-    assert web_config.comprobar(PI, nuevos) == ""
+def todas():
+    return web_config.fichas(PI)
+
+
+def modelo(actuales=None):
+    return equipos.modelo_de(todas(), actuales or ajustes.leer())
+
+
+def w(campos, actuales=None):
+    return web_equipos.cambiar_workers(actuales or ajustes.leer(), todas(), campos, {})
+
+
+def r(campos, actuales=None):
+    return web_equipos.cambiar_revisores(actuales or ajustes.leer(), todas(), campos, {})
+
+
+def pr(campos, actuales=None):
+    return web_equipos.cambiar_proyecto(actuales or ajustes.leer(), todas(), {"ficha": BASE, **campos})
+
+
+def valido(nuevos):
+    assert web_equipos.comprobar(PI, nuevos) == ""
     ajustes.guardar(nuevos)
     return nuevos
 
 
-def nombres(**campos):
-    nuevos = web_config.cambiar_nombres(ajustes.leer(), web_config.fichas(PI), campos)
-    assert web_config.comprobar(PI, nuevos) == ""
-    ajustes.guardar(nuevos)
-    return nuevos
-
-
-def test_sin_ajustes_la_ficha_sale_igual():
-    assert [a["nombre"] for a in workers()] == [PRINCIPAL, RESPALDO, LOCAL]
+def test_sin_tocar_nada_sale_de_las_fichas_y_se_puede_lanzar():
     assert ajustes.leer() == {"alias": {}, "fichas": {}}
+    assert web_equipos.comprobar(PI, ajustes.leer()) == ""
+    assert [x["nombre"] for x in modelo()["workers"]][0] == "MORBIUS"
 
 
-def test_subir_el_respaldo_lo_hace_principal():
-    cambio(mover=f"{RESPALDO}:-1")
-    assert [a["nombre"] for a in workers()] == [RESPALDO, PRINCIPAL, LOCAL]
-    assert validar_ficha(PI / FICHA).errores == []
+def test_crear_un_worker_y_sumarlo_a_un_proyecto():
+    nuevos = valido(w({"crear": "1", "nuevo_nombre": " SILVIO ", "nuevo_miembro": MIMO}))
+    ident = nuevos["equipos"]["workers"][-1]["id"]
+    assert ident not in modelo()["proyectos"][BASE]["workers"]
+    valido(pr({"sumar": "1", "nuevo_worker": ident}))
+    assert "SILVIO" in [x["nombre"] for x in equipos.workers_de(todas(), ajustes.leer(), BASE)]
+    usada, maquina, lote = equipos.para_lote(todas(), ajustes.leer(), BASE, "SILVIO")
+    assert maquina == "laptop" and validar_ficha(PI / usada, lote).errores == []
 
 
-def test_apagar_y_poner_a_pedido():
-    cambio(**{f"uso:{PRINCIPAL}": "apagado", f"uso:{RESPALDO}": "activo", f"uso:{LOCAL}": "activo"})
-    assert [(a["nombre"], a.get("a_pedido", False)) for a in workers()] == [(RESPALDO, False), (LOCAL, False)]
-    cambio(**{f"uso:{LOCAL}": "a_pedido"})
-    assert [a.get("a_pedido", False) for a in workers()] == [False, True]
+def test_claude_como_respaldo_va_solo_si_lo_pides():
+    morbius = modelo()["workers"][0]["id"]
+    nuevos = valido(w({"agregar": morbius, f"miembro:{morbius}": CLAUDE, f"modo_nuevo:{morbius}": "solo"}))
+    assert nuevos["equipos"]["workers"][0]["miembros"][-1]["modo"] == "a_pedido"
+    usada, _, lote = equipos.para_lote(todas(), nuevos, BASE, "MORBIUS")
+    claude = next(a for a in ajustes.aplicar(todas()[usada], usada, lote)["agente"] if a["herramienta"] == "claude")
+    assert (claude["estado"], claude["a_pedido"], claude["alias"]) == ("activo", True, "MORBIUS")
+    assert validar_ficha(PI / usada, lote).errores == []
+    principal = w({"crear": "1", "nuevo_nombre": "SOLO", "nuevo_miembro": CLAUDE})
+    assert "no puede ser" in web_equipos.comprobar(PI, principal)
 
 
-def test_un_alias_vale_para_la_combinacion_en_todos_los_proyectos():
-    nombres(**{"alias:pi|revisor|opencode": "LINCE"})
-    for nombre in ("ficha.toml", FICHA, "ficha-prueba-laptop.toml"):
-        alias = {a.get("alias") for a in leer_toml(PI / nombre, Resultado())["agente"]
-                 if a["maquina"] == "pi" and a["roles"] == ["revisor"] and a["herramienta"] == "opencode"}
-        assert alias <= {"LINCE"}, nombre
-    assert equipo.equipo(PI / FICHA)["roles"]["revisor"][0]["alias"] == "LINCE"
-    nombres(**{"alias:pi|revisor|opencode": ""})
-    assert ajustes.leer()["alias"] == {}
+def test_cambiar_el_principal_y_quitar_miembros():
+    antes = modelo()["workers"][0]
+    nuevos = valido(w({"subir": f"{antes['id']}:1", f"nombre:{antes['id']}": "LINCE"}))
+    despues = nuevos["equipos"]["workers"][0]
+    assert despues["nombre"] == "LINCE" and despues["miembros"][0] == antes["miembros"][1]
+    with pytest.raises(ValueError, match="principal"):
+        solo = w({"crear": "1", "nuevo_nombre": "SOLO", "nuevo_miembro": MIMO})
+        w({"quitar": f"{solo['equipos']['workers'][-1]['id']}:0"}, solo)
 
 
-def test_guardar_sin_cambiar_nada_no_crea_ajustes():
-    formulario = {f"uso:{a['nombre']}": web_config._uso(a) for a in web_config.fichas(PI)[FICHA]["agente"]}
-    assert nombres(**{"alias:pi|worker|opencode": "MORBIUS"}) == {"alias": {}, "fichas": {}}
-    assert cambio(**formulario) == {"alias": {}, "fichas": {}}
+def test_los_revisores_tienen_nombre_y_un_proyecto_puede_excluirlos():
+    ids = [x["id"] for x in modelo()["revisores"]]
+    nuevos = valido(r({f"nombre:{ids[0]}": "ARGOS", f"nombre:{ids[1]}": "MINOS", f"nombre:{ids[2]}": "TALOS"}))
+    nuevos = valido(pr({f"excluir:{ids[1]}": "1"}))
+    usada, _, lote = equipos.para_lote(todas(), nuevos, BASE, "MORBIUS")
+    jueces = [a["alias"] for a in ajustes.aplicar(todas()[usada], usada, lote)["agente"]
+              if a["roles"] == ["revisor"] and a["estado"] == "activo"]
+    assert jueces == ["ARGOS", "TALOS"]
+    nada = pr({f"excluir:{i}": "1" for i in ids})
+    assert "sin revisores" in web_equipos.comprobar(PI, nada)
 
 
-def test_volver_a_la_ficha_quita_orden_y_uso_pero_no_nombres():
-    cambio(mover=f"{RESPALDO}:-1")
-    nombres(**{"alias:pi|worker|opencode": "LINCE"})
-    cambio(restablecer="1")
-    assert [a["nombre"] for a in workers()] == [PRINCIPAL, RESPALDO, LOCAL]
-    assert ajustes.leer()["alias"] == {"pi|worker|opencode": "LINCE"}
+def test_nunca_queda_un_proyecto_sin_workers_ni_dos_nombres_iguales():
+    nuevos = ajustes.leer()
+    for i in list(modelo()["proyectos"][BASE]["workers"]):
+        nuevos = pr({"quitar_worker": i}, nuevos)
+    assert "sin workers" in web_equipos.comprobar(PI, nuevos)
+    repetido = w({"crear": "1", "nuevo_nombre": "morbius", "nuevo_miembro": MIMO})
+    assert "mismo nombre" in web_equipos.comprobar(PI, repetido)
 
 
-def test_no_deja_un_rol_sin_principal():
-    nuevos = web_config.cambiar(ajustes.leer(), web_config.fichas(PI),
-                                {"ficha": FICHA, f"uso:{PRINCIPAL}": "apagado", f"uso:{RESPALDO}": "a_pedido"})
-    assert "sin principal" in web_config.comprobar(PI, nuevos)
-
-
-@pytest.mark.parametrize("campos", [{f"uso:{PRINCIPAL}": "borrar"}, {"mover": "nadie:1"}, {"ficha": "../x.toml"}])
-def test_rechaza_lo_que_no_vale(campos):
+@pytest.mark.parametrize("cambiar, campos", [
+    (w, {"crear": "1", "nuevo_nombre": "<b>", "nuevo_miembro": MIMO}),
+    (w, {"crear": "1", "nuevo_nombre": "A", "nuevo_miembro": "otra|cosa|x/y"}),
+    (w, {"quitar": "nadie:0"}), (w, {"subir": "w1:99"}), (r, {"quitar_revisor": "r99"}),
+    (pr, {"ficha": "../x.toml"}), (pr, {"sumar": "1", "nuevo_worker": "w99"})])
+def test_rechaza_lo_que_no_vale(cambiar, campos):
     with pytest.raises(ValueError):
-        web_config.cambiar(ajustes.leer(), web_config.fichas(PI), {"ficha": FICHA, **campos})
+        cambiar(campos)
 
 
-@pytest.mark.parametrize("campos", [{"alias:pi|worker|opencode": "<b>"}, {"alias:otra|cosa|x": "A"}])
-def test_rechaza_un_nombre_que_no_vale(campos):
-    with pytest.raises(ValueError):
-        web_config.cambiar_nombres(ajustes.leer(), web_config.fichas(PI), campos)
+def test_sin_elegir_worker_se_usa_el_primero_de_esa_maquina_solo_si_hay_equipos_guardados():
+    assert equipos.por_defecto(todas(), ajustes.leer(), BASE, "pi") == ""
+    nuevos = valido(r({}))
+    assert equipos.por_defecto(todas(), nuevos, BASE, "pi") == "MORBIUS"
 
 
 def test_un_archivo_de_ajustes_roto_no_se_ignora(sin_ajustes):
@@ -154,23 +179,29 @@ def token(pedir):
 def test_sin_contrasena_no_se_ve_ni_se_guarda_nada(web):
     assert "MORBIUS" not in web("/")[1]
     assert web("/entrar", {"clave": "mala-mala-1"})[0] == 403
-    assert web("/guardar", {"ficha": FICHA, "mover": f"{RESPALDO}:-1"})[0] == 403
-    assert ajustes.leer()["fichas"] == {}
+    assert web("/workers", {"quitar_worker": "w1"})[0] == 403
+    assert "equipos" not in ajustes.leer()
 
 
 def test_con_sesion_guarda_y_actualiza_el_monitor(web):
     t = token(web)
-    assert web("/guardar", {"token": t, "ficha": FICHA, "mover": f"{RESPALDO}:-1"})[0] == 303
+    ident = modelo()["workers"][0]["id"]
+    assert web("/workers", {"token": t, f"nombre:{ident}": "LINCE"})[0] == 303
     datos = json.loads((web.pizarras / "equipo-capataz-monitor.json").read_text(encoding="utf-8"))
-    assert datos["roles"]["worker"][0]["nombre"] == RESPALDO
-    codigo, html = web("/guardar", {"token": t, "ficha": FICHA, f"uso:{RESPALDO}": "apagado",
-                                    f"uso:{PRINCIPAL}": "apagado"})
-    assert codigo == 400 and "sin principal" in html
+    assert datos["roles"]["worker"][0]["alias"] == "LINCE"
+    codigo, html = web("/workers", {"token": t, f"nombre:{ident}": "<b>"})
+    assert codigo == 400 and "nombre no válido: «&lt;b&gt;»" in html and "value='<b>" not in html
+    codigo, html = web(f"/?ficha={BASE}")
+    assert "LINCE" in html and "no pueden ver" in html
+    ids = {f"excluir:{x['id']}": "1" for x in modelo()["revisores"]}
+    assert web("/guardar", {"token": t, "ficha": BASE, **ids})[0] == 400
+    assert web("/revisores")[0] == 200
+    assert web("/agentes")[0] == 404
 
 
 def test_token_o_host_ajenos_se_rechazan(web):
     token(web)
-    assert web("/guardar", {"token": "otro", "ficha": FICHA, "restablecer": "1"})[0] == 403
+    assert web("/workers", {"token": "otro", "quitar_worker": "w1"})[0] == 403
     assert web("/", Host="ejemplo.invalid")[0] == 403
 
 
@@ -180,17 +211,8 @@ def test_la_orden_web_pide_la_contrasena(tmp_path, monkeypatch, capsys):
     assert "web-clave" in capsys.readouterr().out
 
 
-def test_la_pagina_de_agentes_es_comun_a_todos_los_proyectos(web):
-    t = token(web)
-    codigo, html = web("/agentes")
-    assert codigo == 200 and "QUIRÓN" in html and "MORBIUS" in html and "CÓNDOR" in html
-    assert "name='alias:" not in web(f"/?ficha={FICHA}")[1]
-    assert web("/agentes", {"token": t, "alias:pi|worker|opencode": "LINCE"})[0] == 303
-    assert "LINCE" in web(f"/?ficha={FICHA}")[1]
-
-
 def test_el_tema_se_recuerda_y_no_redirige_fuera(web):
-    assert web("/tema?t=oscuro&v=%2Fagentes")[0] == 303
+    assert web("/tema?t=oscuro&v=%2Fworkers")[0] == 303
     assert "data-tema=oscuro" in web("/")[1]
     assert web("/tema?t=raro&v=https%3A%2F%2Fejemplo.invalid")[0] == 303
     assert "data-tema=auto" in web("/")[1]

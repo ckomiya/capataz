@@ -3,8 +3,9 @@
 Un worker tiene nombre y una fila de miembros (principal y respaldos, de cualquier máquina). Los revisores son un solo
 equipo para todo el capataz; cada proyecto dice qué workers lo atienden y qué revisores no pueden verlo.
 
-Todavía no se guarda nada: el modelo sale de las fichas y ajustes cada vez. Un lote se puede lanzar eligiendo un
-worker (`para_lote`): se traduce a los mismos ajustes por lote que ya usa el capataz.
+Mientras no se guarde nada en la web, el modelo sale de las fichas y ajustes (`convertir`); una vez guardado, manda lo
+guardado (`modelo_de`). Un lote se lanza con un worker (`para_lote`): se traduce a los mismos ajustes por lote que ya
+usa el capataz.
 """
 from __future__ import annotations
 
@@ -106,14 +107,41 @@ def principal_de(todas: dict[str, dict], ficha: str) -> str:
     return next((n for n in _proyectos(todas) if todas[n]["proyecto"].get("remoto") == remoto), ficha)
 
 
+def modelo_de(fichas: dict[str, dict], actuales: dict) -> dict:
+    """El modelo que vale: el guardado desde la web o, si no hay, el que sale de las fichas."""
+    guardado = actuales.get("equipos")
+    if not guardado:
+        return convertir(fichas, actuales)
+    workers, revisores = guardado.get("workers") or [], guardado.get("revisores") or []
+    ids_w, ids_r = [w["id"] for w in workers], {r["id"] for r in revisores}
+    proyectos = {}
+    for ficha in _proyectos(fichas):
+        suyo = (guardado.get("proyectos") or {}).get(ficha) or {"workers": ids_w}   # ficha nueva: todos
+        proyectos[ficha] = {"nombre": str(fichas[ficha]["proyecto"].get("nombre")),
+                            "workers": [i for i in suyo.get("workers") or [] if i in ids_w],
+                            "excluidos": [i for i in suyo.get("excluidos") or [] if i in ids_r]}
+    return {"workers": workers, "revisores": revisores, "proyectos": proyectos}
+
+
 def workers_de(fichas: dict[str, dict], actuales: dict, ficha: str) -> list[dict]:
     """Los workers que atienden el proyecto de `ficha`: [{nombre, maquina (la del principal), miembros}]."""
-    modelo = convertir(fichas, actuales)
-    todas = {n: ajustes.aplicar(d, n, actuales) for n, d in fichas.items()}
-    propios = modelo["proyectos"].get(principal_de(todas, ficha), {}).get("workers", [])
+    modelo = modelo_de(fichas, actuales)
+    propios = modelo["proyectos"].get(principal_de(fichas, ficha), {}).get("workers", [])
     por_id = {w["id"]: w for w in modelo["workers"]}
     return [{"nombre": por_id[i]["nombre"], "maquina": por_id[i]["miembros"][0]["maquina"],
              "miembros": por_id[i]["miembros"]} for i in propios]
+
+
+def por_defecto(fichas: dict[str, dict], actuales: dict, ficha: str, maquina: str) -> str:
+    """Con equipos guardados, el worker de un lote lanzado sin elegirlo: el primero del proyecto en esa máquina."""
+    if not actuales.get("equipos"):
+        return ""
+    return next((w["nombre"] for w in workers_de(fichas, actuales, ficha) if w["maquina"] == maquina), "")
+
+
+def _llega(datos: dict, rol: str, miembro: dict) -> bool:
+    return any(rol in a.get("roles", []) and (a.get("maquina"), a.get("herramienta"))
+               == (miembro["maquina"], miembro["programa"]) for a in datos["agente"])
 
 
 def _asignar(datos: dict, rol: str, pedidos: list[dict], propios: dict, usados: set[str]) -> list[str]:
@@ -143,16 +171,23 @@ def para_lote(fichas: dict[str, dict], actuales: dict, ficha: str, worker: str) 
     elegido = next((w for w in workers_de(fichas, actuales, ficha) if w["nombre"] == worker), None)
     if elegido is None:
         raise ValueError(f"el proyecto no tiene un worker que se llame «{worker}»")
-    todas = {n: ajustes.aplicar(d, n, actuales) for n, d in fichas.items()}
-    principal = principal_de(todas, ficha)
-    maquina = str(elegido["maquina"])
-    usada = fichas_por_maquina(todas, principal).get(maquina, principal)
-    modelo = convertir(fichas, actuales)
+    principal = principal_de(fichas, ficha)
+    modelo = modelo_de(fichas, actuales)
     excluidos = set(modelo["proyectos"][principal]["excluidos"])
     equipo = [r for r in modelo["revisores"] if r["id"] not in excluidos]
-    datos = todas[usada]
+    remoto = fichas[principal]["proyecto"].get("remoto")
+    # la ficha del proyecto; si no tiene cómo llegar a alguno, una variante del mismo repositorio que sí
+    candidatas = [principal, *sorted(n for n, d in fichas.items()
+                                     if n != principal and d["proyecto"].get("remoto") == remoto)]
+    pedidos = [("worker", m) for m in elegido["miembros"]] + [("revisor", r) for r in equipo]
+    faltan = {n: [f"{m['maquina']} con {m['programa']}" for rol, m in pedidos if not _llega(fichas[n], rol, m)]
+              for n in candidatas}
+    usada = next((n for n in candidatas if not faltan[n]), None)
+    if usada is None:
+        raise ValueError(f"{fichas[principal]['proyecto'].get('nombre')} no tiene cómo llegar a {faltan[principal][0]}")
+    datos = fichas[usada]   # sin ajustes: el worker y los revisores dicen todo lo que se usa
     lote = copy.deepcopy(actuales)
-    propios = lote["fichas"].setdefault(usada, {})
+    propios = lote["fichas"][usada] = {}
     usados: set[str] = set()
     obreros = _asignar(datos, "worker", elegido["miembros"], propios, usados)
     jueces = _asignar(datos, "revisor", equipo, propios, usados)
@@ -160,9 +195,9 @@ def para_lote(fichas: dict[str, dict], actuales: dict, ficha: str, worker: str) 
     uso = {n: "apagado" for n in todos}
     uso.update({n: "a_pedido" if m["modo"] == "a_pedido" else "activo" for n, m in zip(obreros, elegido["miembros"])})
     uso.update({n: "activo" for n in jueces})
-    propios.update(uso=uso, orden=obreros + jueces, quitados=[],
+    propios.update(uso=uso, orden=obreros + jueces,
                    nombres={**{n: worker for n in obreros}, **{n: r["nombre"] for n, r in zip(jueces, equipo)}})
-    return usada, maquina, lote
+    return usada, str(elegido["maquina"]), lote
 
 
 def texto(modelo: dict, nombre_maquina=str) -> str:

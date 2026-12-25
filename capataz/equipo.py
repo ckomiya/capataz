@@ -12,12 +12,12 @@ from .comun import Resultado
 from .ficha import leer_toml, validar_ficha
 
 
-def equipo(ficha: Path) -> dict:
+def equipo(ficha: Path, ajustes: dict | None = None) -> dict:
     """Agentes por rol, en su orden de preferencia. Campos sueltos a propósito: ni direcciones ni claves."""
-    res = validar_ficha(ficha)
+    res = validar_ficha(ficha, ajustes)
     if res.errores:
         raise ValueError(res.errores[0])
-    datos = leer_toml(ficha, Resultado())
+    datos = leer_toml(ficha, Resultado(), ajustes)
     sistemas = {m.get("nombre"): m.get("sistema") for m in datos.get("maquina", [])}
     en_uso = {a.get("maquina") for a in datos.get("agente", []) if a.get("estado") == "activo"}
     roles = {}
@@ -34,9 +34,9 @@ def equipo(ficha: Path) -> dict:
             "actualizado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "roles": roles}
 
 
-def guardar(ficha: Path, destino: Path) -> Path:
+def guardar(ficha: Path, destino: Path, ajustes: dict | None = None) -> Path:
     """Escribe <destino>/equipo-<proyecto>.json de una vez, legible por el grupo (el del monitor)."""
-    datos = equipo(ficha)
+    datos = equipo(ficha, ajustes)
     ruta = Path(destino) / f"equipo-{re.sub(r'[^A-Za-z0-9._-]', '-', datos['proyecto'])}.json"
     fd, tmp = tempfile.mkstemp(prefix=".equipo-", dir=destino)
     try:

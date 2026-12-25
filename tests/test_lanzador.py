@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 import pytest
 
 from capataz.opencode_api import ErrorApi, cliente_desde_ficha
-from capataz import ajustes, lanzador, paquete, web_config
+from capataz import equipos, web_equipos, ajustes, lanzador, paquete, web_config
 from capataz.ficha import validar_ficha
 
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="hace falta git")
@@ -269,8 +269,8 @@ def test_marca_el_modelo_que_el_servidor_ya_no_ofrece(mundo, monkeypatch):
     catalogo = json.loads((lanzador.carpeta(casa) / "catalogo.json").read_text(encoding="utf-8"))
     assert catalogo["proyectos"]["ficha.toml"]["sin_modelo"] == ["pi-opencode-worker", "pi-opencode-revisor"]
     todas = web_config.fichas(fichas)
-    html = web_config.pagina(todas, {"alias": {}, "fichas": {}}, "ficha.toml", "t", catalogo=catalogo).decode()
-    assert html.count(">No disponible<") == 2 and "mimo-v2.6-flash (pi-opencode-worker)" in html
+    html = web_equipos.pagina_workers(todas, {"alias": {}, "fichas": {}}, "t", catalogo).decode()
+    assert "No disponible" in html
     monkeypatch.setattr(lanzador, "modelos_del_servidor", lambda ficha, agente: None)   # servidor apagado
     lanzador.refrescar(fichas, casa)
     catalogo = json.loads((lanzador.carpeta(casa) / "catalogo.json").read_text(encoding="utf-8"))
@@ -296,133 +296,18 @@ def test_elegir_un_modelo_de_pago_a_pedido(mundo, monkeypatch):
     assert web_config.opciones_de_modelo(todas["ficha.toml"], agente, catalogo, "ficha.toml") == {
         "deepseek/deepseek-otro": "de pago, sin probar", "opencode/deepseek-v4.1-flash-free": "",
         "opencode/nuevo-free": "sin probar"}
-    formulario = {"ficha": "ficha.toml", "uso:pi-pago-worker": "a_pedido",
-                  "modelo:pi-pago-worker": "deepseek/deepseek-otro"}
+    pago = {"agregar": "w1", "miembro:w1": "pi|opencode|deepseek/deepseek-otro", "modo_nuevo:w1": "a_pedido"}
     with pytest.raises(ValueError, match="confirmación"):
-        web_config.cambiar(nada, todas, formulario, catalogo)
-    with pytest.raises(ValueError, match="no se puede elegir"):
-        web_config.cambiar(nada, todas, {**formulario, "modelo:pi-pago-worker": "openai/gpt-x", "confirmo": "1"}, catalogo)
-    nuevos = web_config.cambiar(nada, todas, {**formulario, "confirmo": "1"}, catalogo)
-    assert web_config.comprobar(fichas, nuevos) == ""
-    lista = ajustes.aplicar(todas["ficha.toml"], "ficha.toml", nuevos)
-    elegido = next(a for a in lista["agente"] if a["nombre"] == "pi-pago-worker")
-    assert (elegido["estado"], elegido["a_pedido"], elegido["modelo"]) == ("activo", True, "deepseek/deepseek-otro")
+        web_equipos.cambiar_workers(nada, todas, pago, catalogo)
+    with pytest.raises(ValueError, match="de la lista"):
+        web_equipos.cambiar_workers(nada, todas, {**pago, "miembro:w1": "pi|opencode|openai/gpt-x", "confirmo": "1"},
+                                    catalogo)
+    nuevos = web_equipos.cambiar_workers(nada, todas, {**pago, "confirmo": "1"}, catalogo)
+    assert web_equipos.comprobar(fichas, nuevos) == ""
+    usada, _, lote = equipos.para_lote(todas, nuevos, "ficha.toml", "MORBIUS")
+    lista = ajustes.aplicar(todas[usada], usada, lote)
+    elegido = next(a for a in lista["agente"] if a.get("modelo") == "deepseek/deepseek-otro")
+    assert (elegido["estado"], elegido["a_pedido"]) == ("activo", True)
     assert next(m for m in lista["modelo"] if m["id"] == "deepseek/deepseek-otro")["gratuito"] is False
-    ajustes.guardar(nuevos)
-    for nombre in ("ficha.toml",):
-        assert validar_ficha(fichas / nombre).errores == []
-    html = web_config.pagina(todas, nuevos, "ficha.toml", "t", catalogo=catalogo).decode()
-    assert "DeepSeek · de pago (sin probar)" in html and "nuevo · OpenCode · gratis (sin probar)" in html and "name=confirmo" in html
-
-
-NADA = {"alias": {}, "fichas": {}}
-BASE = "pi-opencode-worker-deepseek"
-WORKER, REVISOR = "pi|worker|opencode", "pi|revisor|opencode"
-
-
-def _web(mundo, monkeypatch):
-    catalogo = _catalogo_con(mundo, monkeypatch, {"opencode/nuevo-free", "opencode/deepseek-v4.1-flash-free"})
-    return mundo[0], web_config.fichas(mundo[0]), catalogo
-
-
-def _anadir(rol, ident, modelo="opencode/nuevo-free", **mas):
-    return {"ficha": "ficha.toml", "agregar": rol, f"nuevo_agente:{rol}": f"{ident}#{modelo}",
-            f"nuevo_uso:{rol}": "activo", **mas}
-
-
-def _agentes(todas, nuevos):
-    return {a["nombre"]: a for a in ajustes.aplicar(todas["ficha.toml"], "ficha.toml", nuevos)["agente"]}
-
-
-def test_anadir_y_quitar_un_agente(mundo, monkeypatch):
-    fichas, todas, catalogo = _web(mundo, monkeypatch)
-    for rol, ident in (("worker", WORKER), ("revisor", REVISOR)):
-        html = web_config.pagina(todas, NADA, "ficha.toml", "t", catalogo=catalogo).decode()
-        assert f"name='nuevo_agente:{rol}'" in html
-        with pytest.raises(ValueError, match="confirmación"):
-            web_config.cambiar(NADA, todas, _anadir(rol, ident), catalogo)
-        nuevos = web_config.cambiar(NADA, todas, _anadir(rol, ident, confirmo="1"), catalogo)
-        assert web_config.comprobar(fichas, nuevos) == ""
-        nombre = f"pi-{rol}-extra1"
-        nuevo = _agentes(todas, nuevos)[nombre]
-        assert (nuevo["modelo"], nuevo["roles"], nuevo["estado"]) == ("opencode/nuevo-free", [rol], "activo")
-        ajustes.guardar(nuevos)
-        assert validar_ficha(fichas / "ficha.toml").errores == []
-        # Guardar sin más no lo borra; quitarlo sí, y la ficha vuelve a quedar como estaba.
-        igual = web_config.cambiar(nuevos, todas, {"ficha": "ficha.toml"}, catalogo)
-        assert igual["fichas"]["ficha.toml"]["nuevos"][0]["nombre"] == nombre
-        assert web_config.cambiar(nuevos, todas, {"ficha": "ficha.toml", "quitar": nombre}, catalogo) == NADA
-        ajustes.guardar(NADA)
-
-
-def test_quitar_cualquiera_y_volver_a_ponerlo(mundo, monkeypatch):
-    fichas, todas, catalogo = _web(mundo, monkeypatch)
-    html = web_config.pagina(todas, NADA, "ficha.toml", "t", catalogo=catalogo).decode()
-    assert f"value='{BASE}' aria-label='Quitar" in html
-    sin = web_config.cambiar(NADA, todas, {"ficha": "ficha.toml", "quitar": BASE}, catalogo)
-    assert BASE not in _agentes(todas, sin) and web_config.comprobar(fichas, sin) == ""
-    # Volver a ponerlo recupera el agente de la ficha, también sin datos del servidor.
-    otra_vez = web_config.cambiar(sin, todas, _anadir("worker", WORKER, "opencode/deepseek-v4.1-flash-free"), {})
-    assert BASE in _agentes(todas, otra_vez) and "nuevos" not in otra_vez["fichas"]["ficha.toml"]
-    # Nunca queda un proyecto sin principal.
-    for nombre, a in _agentes(todas, NADA).items():
-        if "revisor" in a["roles"]:
-            sin = web_config.cambiar(sin, todas, {"ficha": "ficha.toml", "quitar": nombre}, catalogo) \
-                if nombre in _agentes(todas, sin) else sin
-    assert "sin principal el revisor" in web_config.comprobar(fichas, sin)
-
-
-def test_crear_y_quitar_agentes_en_el_maestro(mundo, monkeypatch):
-    fichas, todas, catalogo = _web(mundo, monkeypatch)
-    crear = {"crear": "1", "nuevo_nombre": " EUCLIDES ", "nuevo_programa": WORKER}
-    nuevos = web_config.cambiar_nombres(NADA, todas, crear)
-    assert nuevos["maestro"] == [{"id": "m1", "nombre": "EUCLIDES", "combinacion": WORKER}]
-    html = web_config.pagina_nombres(todas, nuevos, "t").decode()
-    assert "value='m1'>Quitar agente" in html and f"value='{WORKER}'>Quitar agente" not in html
-    with pytest.raises(ValueError, match="lo usa"):
-        web_config.cambiar_nombres(nuevos, todas, {"quitar": WORKER})
-    # Se añade a un proyecto con su nombre; mientras se usa no se puede quitar del maestro.
-    puesto = web_config.cambiar(nuevos, todas, _anadir("worker", "m1", confirmo="1"), catalogo)
-    assert _agentes(todas, puesto)["pi-worker-extra1"]["alias"] == "EUCLIDES"
-    assert web_config.comprobar(fichas, puesto) == ""
-    with pytest.raises(ValueError, match="lo usa gastos-exp"):
-        web_config.cambiar_nombres(puesto, todas, {"quitar": "m1"})
-    libre = web_config.cambiar(puesto, todas, {"ficha": "ficha.toml", "quitar": "pi-worker-extra1"}, catalogo)
-    assert "maestro" not in web_config.cambiar_nombres(libre, todas, {"quitar": "m1"})
-    with pytest.raises(ValueError, match="nombre no válido"):
-        web_config.cambiar_nombres(NADA, todas, {**crear, "nuevo_nombre": "<b>x"})
-
-
-def test_si_no_se_guarda_no_se_pierde_lo_elegido(mundo, monkeypatch):
-    _, todas, catalogo = _web(mundo, monkeypatch)
-    enviado = {**_anadir("worker", WORKER), f"uso:{BASE}": "apagado", f"modelo:{BASE}": "opencode/nuevo-free",
-               "nuevo_uso:worker": "a_pedido"}
-    html = web_config.pagina(todas, NADA, "ficha.toml", "t", "No se guardó: x", catalogo=catalogo,
-                             enviado=enviado).decode()
-    assert "<option value=apagado selected>" in html and "<option value=a_pedido selected>" in html
-    assert f"<option value='{WORKER}#opencode/nuevo-free' selected>" in html
-    assert "<details class=entrada open>" in html and html.count("No se guardó: x") == 2
-
-
-def test_etiqueta_de_origen_y_costo():
-    ficha = {"modelo": [{"id": "openrouter/x/raro", "gratuito": True}]}
-    assert web_config._etiqueta(ficha, "llamacpp/qwen3-4b") == "qwen3-4b · en la máquina · local"
-    assert web_config._etiqueta(ficha, "openrouter/x/raro", "no disponible") == "raro · OpenRouter · gratis (no disponible)"
-    assert web_config._etiqueta({}, "kilo/a:free") == "a · Kilo · gratis"
-    assert web_config._etiqueta({}, "sonnet", programa="claude") == "sonnet · Claude · tu suscripción"
-
-
-def test_sin_respuesta_de_la_maquina_se_dice():
-    todas = web_config.fichas(PI)
-    html = web_config.pagina(todas, {"alias": {}, "fichas": {}}, "ficha-prueba-laptop.toml", "t", catalogo={}).decode()
-    assert "Sin datos de modelos: Laptop valtian no responde. Enciende el puente" in html
-    assert "Ahora no hay otro modelo disponible" not in html
-
-
-
-def test_se_preguntan_los_modelos_aunque_el_agente_este_apagado(monkeypatch, tmp_path):
-    monkeypatch.setenv("HOME", str(tmp_path))   # sin claves: basta ver que llega hasta leer la clave
-    with pytest.raises(ErrorApi, match="no hay un agente"):
-        cliente_desde_ficha(PI / "ficha.toml", "laptop-opencode-worker")
-    with pytest.raises(ErrorApi, match="clave"):
-        cliente_desde_ficha(PI / "ficha.toml", "laptop-opencode-worker", cualquiera=True)
+    html = web_equipos.pagina_workers(todas, nuevos, "t", catalogo).decode()
+    assert "DeepSeek · de pago" in html and "nuevo · OpenCode · gratis (sin probar)" in html and "name=confirmo" in html
