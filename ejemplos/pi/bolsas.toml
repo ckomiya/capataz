@@ -21,7 +21,7 @@ fuente = "https://openrouter.ai/docs/api/reference/limits"
 [[bolsa]]
 proveedor = "kilo"
 nombre = "Kilo"
-cuota = "Una por conexión a internet (IP): 200 pedidos por hora para todos los gratuitos."
+cuota = "Compartida entre los gratuitos: por cuenta con sesión iniciada, por conexión (IP) sin ella. La página oficial actual no publica cifra."
 seguridad = "documentado"
 fuente = "https://kilo.ai/docs/gateway/usage-and-billing"
 
