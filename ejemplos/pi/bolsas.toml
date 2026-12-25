@@ -1,0 +1,59 @@
+# Qué modelos gratuitos comparten cuota y qué hacen con lo que reciben. Lo lee la sección «Modelos» de la web.
+# Lo actualiza la skill /capataz-modelos (Claude Code). Sin claves. Lo que no se sabe, no se pone.
+revisado = 2026-12-25
+
+# Una bolsa por proveedor (lo que va antes de la primera «/» del modelo). Para sumar uno nuevo basta otra entrada.
+# seguridad: confirmado | documentado | dudoso.  gratis = true: todos sus modelos son del plan gratis.
+[[bolsa]]
+proveedor = "opencode"
+nombre = "OpenCode Zen"
+cuota = "Compartida por conexión a internet (IP), según reportes de usuarios. Sin cifra oficial."
+seguridad = "dudoso"
+fuente = "https://github.com/anomalyco/opencode/issues/60991"
+
+[[bolsa]]
+proveedor = "openrouter"
+nombre = "OpenRouter"
+cuota = "Una por cuenta para los «:free»: 20 pedidos por minuto y 50 al día (1000 con 10 USD comprados)."
+seguridad = "confirmado"
+fuente = "https://openrouter.ai/docs/api/reference/limits"
+
+[[bolsa]]
+proveedor = "kilo"
+nombre = "Kilo"
+cuota = "Una por conexión a internet (IP): 200 pedidos por hora para todos los gratuitos."
+seguridad = "documentado"
+fuente = "https://github.com/Kilo-Org/kilocode/blob/main/packages/kilo-docs/pages/gateway/usage-and-billing.md"
+
+[[bolsa]]
+proveedor = "llamacpp"
+nombre = "En la máquina"
+cuota = "Sin cuota: corre en la Pi."
+seguridad = "confirmado"
+privacidad = "No sale de la máquina."
+
+# Datos de un modelo. gratuito = true: es gratis aunque su nombre no termine en -free.
+[[modelo]]
+id = "opencode/big-pickle"
+gratuito = true
+privacidad = "Puede usar lo que recibe para mejorar el modelo."
+
+[[modelo]]
+id = "opencode/deepseek-v4.1-flash-free"
+privacidad = "Sin retención ni entrenamiento."
+
+[[modelo]]
+id = "opencode/mimo-v2.6-flash-free"
+privacidad = "Sin retención ni entrenamiento (regla general de Zen)."
+
+[[modelo]]
+id = "opencode/iceman-free"
+privacidad = "Guarda y usa lo que recibe para mejorar el modelo."
+
+[[modelo]]
+id = "opencode/nemotron-3.5-lightning-free"
+privacidad = "Solo para probar: se registra. No enviar datos personales ni confidenciales."
+
+[[modelo]]
+id = "opencode/nemotron-3.5-super-vl-free"
+privacidad = "Solo para probar: se registra. No enviar datos personales ni confidenciales."

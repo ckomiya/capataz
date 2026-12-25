@@ -196,6 +196,7 @@ def test_con_sesion_guarda_y_actualiza_el_monitor(web):
     ids = {f"excluir:{x['id']}": "1" for x in modelo()["revisores"]}
     assert web("/guardar", {"token": t, "ficha": BASE, **ids})[0] == 400
     assert web("/revisores")[0] == 200
+    assert web("/modelos")[0] == 200
     assert web("/agentes")[0] == 404
 
 

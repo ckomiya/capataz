@@ -95,7 +95,7 @@ ESTILO = (f":root{{{_CLARO}}}@media(prefers-color-scheme:dark){{:root{{{_OSCURO}
 *{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0 auto;max-width:46rem;padding:1rem;color:var(--texto);background:var(--fondo);line-height:1.4}
 a{color:var(--azul);text-decoration:none}header{display:flex;flex-wrap:wrap;gap:.6rem;justify-content:space-between;align-items:center}
 h1{font-size:1.25rem;margin:0}h2{font-size:.8rem;margin:1.5rem 0 .5rem;color:var(--suave)}
-.secciones{display:flex;gap:1.4rem;margin:1.2rem 0 0;border-bottom:1px solid var(--borde)}
+.secciones{display:flex;flex-wrap:wrap;gap:0 .8rem;font-size:.92rem;margin:1.2rem 0 0;border-bottom:1px solid var(--borde)}
 .secciones a{padding:.4rem .1rem .6rem;color:var(--suave);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
 .secciones a[aria-current]{color:var(--texto);border-bottom-color:var(--azul)}
 .temas{display:flex;border:1px solid var(--borde);border-radius:999px;overflow:hidden;background:var(--caja);font-size:.85rem}
@@ -143,12 +143,12 @@ def pagina_entrada(aviso: str = "", tema: str = "auto") -> bytes:
 
 
 def _menu(todas: dict[str, dict], actual: str, seccion: str) -> str:
-    """Cuatro secciones; de «Proyectos» y «Lotes» cuelgan los proyectos."""
+    """Cinco secciones; de «Proyectos» y «Lotes» cuelgan los proyectos."""
     res = "<div class=secciones>" + "".join(
         f"<a href='{ruta}'{' aria-current=true' if ruta == seccion else ''}>{texto}</a>"
         for ruta, texto in (("/", "Proyectos"), ("/lotes", "Lotes"), ("/workers", "Workers"),
-                            ("/revisores", "Revisores"))) + "</div>"
-    if seccion in ("/workers", "/revisores"):
+                            ("/revisores", "Revisores"), ("/modelos", "Modelos"))) + "</div>"
+    if seccion in ("/workers", "/revisores", "/modelos"):
         return res
     return res + "<nav aria-label=Proyecto>" + "".join(
         f"<a href='{seccion}?ficha={quote(n)}'{' aria-current=page' if n == actual else ''}>"
@@ -339,11 +339,11 @@ class _Peticion(BaseHTTPRequestHandler):
         if url.path == "/tema":
             tema = consulta.get("t", ["auto"])[0]
             vuelta = consulta.get("v", [""])[0]
-            if not (vuelta in ("/workers", "/revisores") or vuelta.startswith(("/?ficha=", "/lotes?ficha="))) or not vuelta.isprintable():
+            if not (vuelta in ("/workers", "/revisores", "/modelos") or vuelta.startswith(("/?ficha=", "/lotes?ficha="))) or not vuelta.isprintable():
                 vuelta = "/"
             return self._enviar(303, cabeceras={"Location": quote(vuelta, safe="/?=%.-_"), "Set-Cookie":
                                 f"tema={tema if tema in TEMAS else 'auto'}; SameSite=Lax; Path=/; Max-Age=31536000"})
-        if url.path not in ("/", "/workers", "/revisores", "/lotes", "/confirmar"):
+        if url.path not in ("/", "/workers", "/revisores", "/modelos", "/lotes", "/confirmar"):
             return self._enviar(404, b"No encontrado")
         sesion, tema = self._sesion(), self._tema()
         if not sesion:
@@ -390,7 +390,9 @@ class _Peticion(BaseHTTPRequestHandler):
 
     def _pagina(self, ruta: str, ficha: str, todas: dict, actuales: dict, token: str, aviso: str, tema: str,
                 enviado: dict | None = None) -> bytes:
-        from . import web_equipos  # aquí: web_equipos usa este módulo
+        from . import web_equipos, web_modelos  # aquí: ambos usan este módulo
+        if ruta == "/modelos":
+            return web_modelos.pagina(self.server.fichas, todas, actuales, self._catalogo(), tema)
         if ruta == "/workers":
             return web_equipos.pagina_workers(todas, actuales, token, self._catalogo(), aviso, tema, enviado)
         if ruta == "/revisores":
