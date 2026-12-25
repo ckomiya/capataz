@@ -229,7 +229,7 @@ def test_examinar_deja_la_solicitud_solo_con_modelos_gratuitos_y_token(web, monk
     from capataz import examen
     pedidos = []
     monkeypatch.setattr(examen, "candidatos", lambda *_: {"opencode/uno-free": {}, "opencode/caro": {}})
-    monkeypatch.setattr(examen, "pedir", lambda casa, modelos, tipos: pedidos.append((modelos, tipos)) or "")
+    monkeypatch.setattr(examen, "pedir", lambda casa, modelos, tipos, todo: pedidos.append((modelos, tipos)) or "")
     campos = {"m:opencode/uno-free": "on", "m:opencode/caro": "on", "m:inventado/x-free": "on", "tipo_worker": "on"}
     t = token(web)
     assert web("/examinar", {**campos, "token": "otro"})[0] == 403 and not pedidos

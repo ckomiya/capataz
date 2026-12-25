@@ -430,9 +430,12 @@ class _Peticion(BaseHTTPRequestHandler):
             todas, catalogo = fichas(self.server.fichas), self._catalogo()
             ofrecidos = examen.candidatos(todas, catalogo)
             bolsas = web_modelos.leer_bolsas(self.server.fichas)
-            marcados = [k[2:] for k in formulario if k.startswith("m:") and k[2:] in ofrecidos
-                        and web_modelos.es_gratuito(k[2:], bolsas)]   # desde aquí nunca se examina uno de pago
-            aviso = examen.pedir(self.server.casa, marcados, [t for t in examen.TIPOS if f"tipo_{t}" in formulario])
+            todo = "todo" in formulario
+            pedidos = sorted(ofrecidos) if todo else [k[2:] for k in formulario if k.startswith("m:")]
+            marcados = [m for m in pedidos if m in ofrecidos
+                        and web_modelos.es_gratuito(m, bolsas)]   # desde aquí nunca se examina uno de pago
+            aviso = examen.pedir(self.server.casa, marcados, [t for t in examen.TIPOS if f"tipo_{t}" in formulario],
+                                 todo)
             if aviso:
                 return self._enviar(200, web_modelos.pagina(self.server.fichas, todas, ajustes.leer(), catalogo,
                                                             self._tema(), casa=self.server.casa, token=token,

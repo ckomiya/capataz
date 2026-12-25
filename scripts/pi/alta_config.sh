@@ -1,9 +1,9 @@
 #!/bin/sh
 # Instala o reinicia la web de configuración (127.0.0.1:8091) y los servicios que cumplen «Ejecutar» (capataz-lanzador)
-# y «Examinar» (capataz-examen).
+# y «Examinar» (capataz-examen), y el contador de OpenRouter (capataz-consumo).
 # Repetirlo no daña nada; la contraseña se pide una vez.
 #   sudo sh /home/capataz/capataz/scripts/pi/alta_config.sh
-# Para quitarlos: sudo systemctl disable --now capataz-config capataz-lanzador capataz-examen.path
+# Para quitarlos: sudo systemctl disable --now capataz-config capataz-lanzador capataz-examen.path capataz-consumo.timer
 set -eu
 [ "$(id -u)" = 0 ] || { echo "correr con sudo"; exit 1; }
 PUERTO=8091
@@ -45,7 +45,15 @@ UNIDAD
 install -m 644 "$(cd "$(dirname "$0")" && pwd)/systemd/capataz-lanzador.service" /etc/systemd/system/
 install -m 644 "$(cd "$(dirname "$0")" && pwd)/systemd/capataz-examen.service" \
     "$(cd "$(dirname "$0")" && pwd)/systemd/capataz-examen.path" /etc/systemd/system/
+# Consumo de OpenRouter: la copia que ve la clave es de root, el usuario capataz no puede cambiarla
+id capataz-consumo >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin capataz-consumo
+install -d -m 755 /usr/local/lib/capataz-consumo
+install -m 644 "$(cd "$(dirname "$0")/../.." && pwd)/capataz/consumo.py" /usr/local/lib/capataz-consumo/
+install -m 644 "$(cd "$(dirname "$0")" && pwd)/systemd/capataz-consumo.service" \
+    "$(cd "$(dirname "$0")" && pwd)/systemd/capataz-consumo.timer" /etc/systemd/system/
 systemctl daemon-reload
+systemctl enable --quiet capataz-consumo.timer
+systemctl restart capataz-consumo.timer
 systemctl enable --quiet capataz-examen.path
 systemctl restart capataz-examen.path
 systemctl enable --quiet capataz-lanzador.service

@@ -20,6 +20,7 @@ from . import ajustes
 
 MAX_MODELOS = 5
 VIGENCIA_S = 3600   # una solicitud más vieja no se cumple
+AVISO_S = 3600      # cuánto se muestra cómo salió
 TIPOS = ("worker", "revisor")
 SCRIPTS = {"worker": "prueba_worker.py", "revisor": "prueba_revisor.py"}
 PYTHON_PRUEBAS = "/srv/venv-worker/bin/python"
@@ -76,18 +77,18 @@ def candidatos(todas: dict[str, dict], catalogo: dict) -> dict[str, dict[str, tu
     return res
 
 
-def pedir(casa: Path, modelos: list[str], tipos: list[str]) -> str:
+def pedir(casa: Path, modelos: list[str], tipos: list[str], todo: bool = False) -> str:
     """Deja la solicitud. Devuelve '' o por qué no."""
     tipos = [t for t in TIPOS if t in tipos]
     if not modelos or not tipos:
         return "Marca al menos un modelo y un examen."
-    if len(modelos) > MAX_MODELOS:
+    if len(modelos) > MAX_MODELOS and not todo:
         return f"Marca como mucho {MAX_MODELOS} modelos por vez."
     if (Path(casa) / "trabajo-pendiente.json").exists():
         return "Hay un lote en marcha en la Pi: espera a que termine."
     if en_curso(casa):
         return "Ya hay un examen en marcha."
-    _escribir(carpeta(casa) / "solicitud.json", {"modelos": modelos, "tipos": tipos, "hora": time.time()})
+    _escribir(carpeta(casa) / "solicitud.json", {"modelos": modelos, "tipos": tipos, "todo": todo, "hora": time.time()})
     return ""
 
 
@@ -105,13 +106,30 @@ def en_curso(casa: Path) -> str:
         return str(estado.get("texto") or "Examinando…")
 
 
+def avance(casa: Path) -> dict | None:
+    """{hechas, total, quedan_min (None hasta terminar la primera)} del examen en marcha."""
+    estado = _leer(carpeta(casa) / "en_curso.json")
+    try:
+        hechas, total, inicio = int(estado["hechas"]), int(estado["total"]), float(estado["inicio"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    quedan = max(1, round((time.time() - inicio) / hechas * (total - hechas) / 60)) if hechas else None
+    return {"hechas": hechas, "total": total, "quedan_min": quedan}
+
+
 def resultados(casa: Path) -> dict:
     """{modelo: {tipo: {fecha, texto}}}."""
     return _leer(carpeta(casa) / "resultados.json")
 
 
 def mensaje(casa: Path) -> str:
-    return str(_leer(carpeta(casa) / "mensaje.json").get("texto") or "")
+    """El último aviso, durante una hora."""
+    datos = _leer(carpeta(casa) / "mensaje.json")
+    try:
+        viejo = time.time() - float(datos["hora"]) > AVISO_S
+    except (KeyError, TypeError, ValueError):
+        return ""
+    return "" if viejo else str(datos.get("texto") or "")
 
 
 def juicio(tipo: str, codigo: int, salida: str) -> str:
@@ -153,9 +171,17 @@ def cumplir(casa: Path, carpeta_fichas: Path, todas: dict[str, dict], catalogo: 
     if time.time() - float(pedido.get("hora") or 0) > VIGENCIA_S:
         return _decir(casa, "La solicitud de examen era vieja y no se cumplió.")
     disponibles = candidatos(todas, catalogo)
-    pruebas = [(m, t) for m in list(pedido.get("modelos") or [])[:MAX_MODELOS] for t in TIPOS
+    todo = pedido.get("todo") is True
+    modelos = list(pedido.get("modelos") or [])
+    pruebas = [(m, t) for m in (modelos if todo else modelos[:MAX_MODELOS]) for t in TIPOS
                if t in (pedido.get("tipos") or []) and t in disponibles.get(m, {})]
-    hechas, parado = 0, ""
+    hoy = hoy or datetime.date.today()
+    if todo:   # «Examinar todo» no repite lo que hoy ya tiene juicio
+        previos = resultados(casa)
+        pruebas = [(m, t) for m, t in pruebas if not _juzgado_hoy(previos, m, t, hoy)]
+        if not pruebas:
+            return _decir(casa, "Todo lo que se puede examinar ya tiene resultado de hoy.")
+    hechas, parado, notas, inicio = 0, "", {}, time.time()
     with cerrojo(casa):
         try:
             for modelo, tipo in pruebas:
@@ -163,21 +189,28 @@ def cumplir(casa: Path, carpeta_fichas: Path, todas: dict[str, dict], catalogo: 
                     parado = " Se paró porque empezó un lote."
                     break
                 _escribir(carpeta(casa) / "en_curso.json",
-                          {"texto": f"Examinando {modelo} como {tipo} ({hechas + 1} de {len(pruebas)})…"})
+                          {"texto": f"Examinando {modelo} como {tipo} ({hechas + 1} de {len(pruebas)})…",
+                           "hechas": hechas, "total": len(pruebas), "inicio": inicio})
                 ficha, agente = disponibles[modelo][tipo]
                 apagado = any(a.get("nombre") == agente and a.get("estado") != "activo"
                               for a in todas[ficha].get("agente", []))
                 texto = _examinar(tipo, Path(carpeta_fichas) / ficha, agente, modelo, correr, apagado)
                 todos = resultados(casa)
-                todos.setdefault(modelo, {})[tipo] = {"fecha": (hoy or datetime.date.today()).isoformat(),
-                                                      "texto": texto}
+                todos.setdefault(modelo, {})[tipo] = {"fecha": hoy.isoformat(), "texto": texto}
+                notas.setdefault(modelo, []).append(f"{tipo} {texto}")
                 _escribir(carpeta(casa) / "resultados.json", todos)
                 hechas += 1
         finally:
             (carpeta(casa) / "en_curso.json").unlink(missing_ok=True)
-    return _decir(casa, f"Examen terminado: {hechas} de {len(pruebas)} pruebas.{parado}")
+    como = "".join(f" {m.split('/', 1)[-1]}: {', '.join(n)}." for m, n in notas.items())
+    return _decir(casa, f"Examen terminado: {hechas} de {len(pruebas)} pruebas.{parado}{como}")
+
+
+def _juzgado_hoy(hechos: dict, modelo: str, tipo: str, hoy: datetime.date) -> bool:
+    r = (hechos.get(modelo) or {}).get(tipo)
+    return isinstance(r, dict) and r.get("fecha") == hoy.isoformat() and r.get("texto") != "sin juicio"
 
 
 def _decir(casa: Path, texto: str) -> str:
-    _escribir(carpeta(casa) / "mensaje.json", {"texto": f"{time.strftime('%H:%M')} · {texto}"})
+    _escribir(carpeta(casa) / "mensaje.json", {"texto": f"{time.strftime('%H:%M')} · {texto}", "hora": time.time()})
     return texto

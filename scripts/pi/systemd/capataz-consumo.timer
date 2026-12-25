@@ -1,0 +1,10 @@
+[Unit]
+Description=capataz: consulta el consumo de OpenRouter cada 10 minutos
+
+[Timer]
+OnActiveSec=5s
+OnBootSec=1min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

@@ -99,3 +99,21 @@ def test_los_de_kilo_se_examinan_aunque_esten_apagados(tmp_path):
     salidas = {"prueba_worker.py": (0, "Terminó: terminada en 30 s.\n")}
     assert "1 de 1" in examen.cumplir(tmp_path, PI, todas, catalogo, _correr(salidas, ordenes), HOY)
     assert ordenes[0][-1] == "--cualquiera"
+
+
+def test_examinar_todo_salta_lo_de_hoy_avisa_con_nombres_y_caduca(tmp_path, monkeypatch):
+    todas = web_config.fichas(PI)
+    salidas = {"prueba_worker.py": (0, "Terminó: terminada en 30 s.\n"),
+               "prueba_revisor.py": (0, "Resultado: 6 de 6 correctos (6 casos)\n")}
+    ordenes = []
+    assert examen.pedir(tmp_path, [MODELO], list(examen.TIPOS), todo=True) == ""
+    texto = examen.cumplir(tmp_path, PI, todas, _catalogo(todas), _correr(salidas, ordenes), HOY)
+    assert "2 de 2" in texto and "worker aprobó (30 s), revisor 6 de 6." in texto and len(ordenes) == 2
+    assert "revisor 6 de 6" in examen.mensaje(tmp_path)
+    examen.pedir(tmp_path, [MODELO], list(examen.TIPOS), todo=True)
+    assert "ya tiene resultado de hoy" in examen.cumplir(tmp_path, PI, todas, _catalogo(todas),
+                                                         _correr(salidas, ordenes), HOY)
+    assert len(ordenes) == 2
+    ahora = time.time()
+    monkeypatch.setattr(examen.time, "time", lambda: ahora + examen.AVISO_S + 1)
+    assert examen.mensaje(tmp_path) == ""
