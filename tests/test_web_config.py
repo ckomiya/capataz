@@ -1,3 +1,4 @@
+import time
 import json
 import threading
 import urllib.error
@@ -235,3 +236,16 @@ def test_examinar_deja_la_solicitud_solo_con_modelos_gratuitos_y_token(web, monk
     assert web("/examinar", {**campos, "token": "otro"})[0] == 403 and not pedidos
     assert web("/examinar", {**campos, "token": t})[0] == 303
     assert pedidos == [(["opencode/uno-free"], ["worker"])]
+
+
+@pytest.mark.parametrize("claude, texto", [({"laptop": "disponible"}, "Disponible"),
+                                           ({"laptop": "apagado"}, "Puente apagado"),
+                                           ({"laptop": "sin_claude"}, "No hay Claude Code en esa máquina"),
+                                           ({}, "Disponibilidad: sin datos")])
+def test_dice_si_claude_code_esta_disponible(claude, texto):
+    catalogo = {"hora": time.time(), "claude": claude}
+    lista = web_equipos.opciones(todas(), catalogo, "worker")
+    suyo = next(t for c, (_m, t, _marca) in lista.items() if "|claude|" in c)
+    assert suyo.endswith(texto)
+    viejo = web_equipos.opciones(todas(), {**catalogo, "hora": 0}, "worker")
+    assert next(t for c, (_m, t, _marca) in viejo.items() if "|claude|" in c).endswith("sin datos")

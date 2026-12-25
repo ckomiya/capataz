@@ -259,6 +259,24 @@ def sin_modelo(ruta_ficha: Path, datos: dict, vistos: dict) -> list[str]:
     return res
 
 
+def estado_claude(carpeta_fichas: Path, crudas: dict[str, dict]) -> dict[str, str]:
+    """{máquina: disponibilidad de Claude Code}, preguntando a su puente; sin respuesta clara no se anota."""
+    res: dict[str, str] = {}
+    for nombre, datos in crudas.items():
+        for a in datos.get("agente", []):
+            maquina = str(a.get("maquina"))
+            if a.get("herramienta") != "claude" or maquina in res:
+                continue
+            try:
+                cliente = cliente_desde_ficha(Path(carpeta_fichas) / nombre, a["nombre"], cualquiera=True)[0]
+                estado = cliente.disponibilidad()
+            except (ErrorApi, OSError, ValueError, KeyError, TypeError):
+                continue
+            if estado:
+                res[maquina] = estado
+    return res
+
+
 def refrescar(carpeta_fichas: Path, casa: Path, traer_antes: bool = True) -> None:
     anterior = _leer_json(carpeta(casa) / "catalogo.json", {})
     todas = _fichas(carpeta_fichas)
@@ -276,7 +294,7 @@ def refrescar(carpeta_fichas: Path, casa: Path, traer_antes: bool = True) -> Non
                                    if a.get("herramienta") in HERRAMIENTAS and vistos.get(str(a.get("api")))}
     _escribir_json(carpeta(casa) / "catalogo.json",
                    {"hora": time.time(), "proyectos": proyectos, "mensaje": anterior.get("mensaje", ""),
-                    "de_pago": sorted(de_pago(casa))})
+                    "de_pago": sorted(de_pago(casa)), "claude": estado_claude(carpeta_fichas, crudas)})
 
 
 # --- cumplir una solicitud -------------------------------------------------------------------------------
