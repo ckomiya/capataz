@@ -10,6 +10,7 @@ repite sin contarlo como fallo, y una aprobación sin integrar se integra (la in
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import subprocess
@@ -30,6 +31,7 @@ from .paquete import TareaLote
 PENDIENTE, EN_CURSO, SIN_INTEGRAR, APROBADA, ESCALADA, BLOQUEADA = (
     "pendiente", "en_curso", "aprobada_sin_integrar", "aprobada", "escalada", "bloqueada")
 TERMINALES = (APROBADA, ESCALADA, BLOQUEADA)
+ESPERA_REVISOR_S = 3  # cada cuánto mira si se liberó un revisor
 MARGEN_RENOVACION_S = 120  # se prueba un poco después de la hora anunciada
 
 
@@ -89,6 +91,18 @@ class Pizarra:
             f.write(linea + "\n")
             f.flush()
             os.fsync(f.fileno())
+
+
+def mismo_modelo(uno: str | None, otro: str | None) -> bool:
+    """El mismo modelo aunque venga de otro proveedor o sea su versión gratuita."""
+    def corto(m):
+        return m.split("/")[-1].removesuffix(":free").removesuffix("-free")
+    return bool(uno and otro) and corto(uno) == corto(otro)
+
+
+def ventanilla(agente: "Agente") -> str:
+    """El nombre del turno de un revisor: el mismo para todos los lotes que usen ese servidor y modelo."""
+    return "revisor-" + hashlib.sha256(f"{agente.servidor}|{agente.modelo}".encode("utf-8")).hexdigest()[:8]
 
 
 @dataclass
@@ -188,6 +202,8 @@ class Lote:
         self._renuevan: list[float] = []                   # horas de renovación de cupo vistas en esta corrida
         self._hasta: dict = {"worker": {}, "revisor": {}}  # índice -> hora en que ese agente recupera cupo
         self._prestada: tuple | None = None                # (máquina de otro dev, su cerrojo) mientras se usa
+        self._en_turno: Agente | None = None               # el revisor que tiene la tarea en curso
+        self._programo: str | None = None                  # modelo del worker cuyo trabajo se está revisando
 
     # --- respaldo entre máquinas ------------------------------------------
     # Cada lote retiene la máquina de su dev mientras corre. Un respaldo en otra máquina solo se usa si nadie la
@@ -228,11 +244,24 @@ class Lote:
         for i, a in enumerate(lista):
             if a.a_pedido and a.nombre == pedido and i not in self._fuera[quien]:
                 return a
-        elegido = (self.p.estado.get("elegido") or {}).get(quien)
-        orden = sorted((i for i, a in enumerate(lista) if not a.a_pedido), key=lambda i: lista[i].nombre != elegido)
+        if quien == "revisor" and self._en_turno is not None and lista.index(self._en_turno) not in self._fuera[quien]:
+            return self._en_turno
+        orden = self._elegibles(quien)
         sanos = [i for i in orden if i not in self._fuera[quien]]
         libres = [i for i in sanos if quien != "worker" or not self._ocupada(lista[i])]
         return lista[(libres or sanos or orden[-1:])[0]]
+
+    def _elegibles(self, quien: str) -> list[int]:
+        """Los que pueden entrar solos, en orden de preferencia (el elegido por Telegram, primero). No revisa el mismo
+        modelo que programó, si el equipo tiene otro."""
+        lista = self.agentes[quien]
+        elegido = (self.p.estado.get("elegido") or {}).get(quien)
+        orden = sorted((i for i, a in enumerate(lista) if not a.a_pedido), key=lambda i: lista[i].nombre != elegido)
+        if quien == "revisor" and self._programo:
+            otros = [i for i in orden if lista[i].nombre == elegido
+                     or not mismo_modelo(lista[i].modelo, self._programo)]
+            return otros or orden
+        return orden
 
     def _cambiar(self, quien: str, tarea: TareaLote, motivo: str, por_cupo: bool = False,
                  renueva: float | None = None, caido: bool = False) -> bool:
@@ -250,9 +279,11 @@ class Lote:
                     self._fuera[quien].setdefault(i, "sin_conexion")
         if actual.a_pedido:
             self.p.estado["pedido"].pop(quien, None)
-        if all(i in self._fuera[quien] or (quien == "worker" and self._ocupada(a))
-               for i, a in enumerate(lista) if not a.a_pedido):
+        if all(i in self._fuera[quien] or (quien == "worker" and self._ocupada(lista[i]))
+               for i in self._elegibles(quien)):
             return False
+        if quien == "revisor":
+            self._en_turno = None
         nuevo = self._agente(quien)
         self.p.estado[f"agente_{quien}"] = nuevo.nombre
         self.p.guardar()
@@ -311,6 +342,7 @@ class Lote:
         self._hasta = {"worker": {}, "revisor": {}}
         self._sin_cupo: dict[str, list[str]] = {"worker": [], "revisor": []}  # modelos agotados en la corrida
         self._fuera = {"worker": {}, "revisor": {}}  # en cada corrida se prueba otra vez desde el primero
+        self._en_turno = self._programo = None
         for quien in ("worker", "revisor"):
             self.p.estado[f"agente_{quien}"] = self._agente(quien).nombre
         for tarea in self.tareas:
@@ -470,7 +502,12 @@ class Lote:
     def _preguntar_agente(self, quien: str, tarea: str, espera: float) -> tuple[str, str]:
         """Segunda pregunta: la lista de agentes con su estado. Devuelve como `avisos.decidir`."""
         c, lista = self.cfg, self.agentes[quien]
-        ocupado = c.turnos.en_uso_por_otro(quien, self.p.carpeta) if c.turnos else None
+        ocupados = set()
+        if quien == "revisor" and c.turnos:
+            for a in lista:
+                nombre = ventanilla(a) if all(x.modelo for x in lista) else "revisor"
+                if c.turnos.en_uso_por_otro(nombre, self.p.carpeta) == a.nombre:
+                    ocupados.add(a.nombre)
         nombres, lineas = {}, []
         cortos = [a.etiqueta.split(",")[0] if a.etiqueta and "," in a.etiqueta else a.nombre for a in lista]
         claves = [(n, a.modelo) for n, a in zip(cortos, lista)]
@@ -478,7 +515,7 @@ class Lote:
             alias = cortos[i] + (f" ({a.maquina})" if claves.count(claves[i]) > 1 and a.maquina else "")
             modelo = a.modelo.split("/")[-1].removesuffix(":free").removesuffix("-free")
             nombres[f"agente{i}"] = f"{alias} · {modelo}"
-            if a.nombre == ocupado or (quien == "worker" and self._ocupada(a)):
+            if a.nombre in ocupados or (quien == "worker" and self._ocupada(a)):
                 estado = "en uso por otro lote"
             elif self._fuera[quien].get(i) == "cupo":
                 hasta = self._hasta[quien].get(i)
@@ -650,6 +687,7 @@ class Lote:
                 continue
             self.p.anotar("cambios_recogidos", tarea=tarea.id, archivos=cambios.archivos, commit=sha)
 
+            self._programo, self._en_turno = t.get("modelo_worker"), None
             rev = self._revisar(tarea, base, sha)
             t["segundos_revisor"] = round(t["segundos_revisor"] + rev.segundos, 1)
             t["tokens_revisor"] = sumar_tokens(t.get("tokens_revisor"), rev.tokens)
@@ -715,7 +753,8 @@ class Lote:
                 for modelo in modelos:
                     # Con otro revisor a mano, a uno mudo no se le insiste: cada intento son minutos con el turno tomado.
                     hay_otro = modelo != modelos[-1] or len(self._fuera["revisor"]) + 1 < len(self.agentes["revisor"])
-                    with self._turno_revisor(tarea, ag):  # la compuerta y el revisor, de a un lote
+                    with self._turno_revisor(tarea) as ag:  # la compuerta y el revisor: un lote por revisor
+                        modelo = ag.modelo or modelo
                         self.p.anotar("compuerta_iniciada", tarea=tarea.id,
                                       **({"caja": True} if c.usuario_pruebas else {}))
                         with self._observar(ag.cliente, "revisor", tarea.id, ag.nombre):
@@ -775,14 +814,38 @@ class Lote:
             self.p.actividad(None)
 
     @contextmanager
-    def _turno_revisor(self, tarea: TareaLote, ag: Agente):
-        turnos = self.cfg.turnos
+    def _turno_revisor(self, tarea: TareaLote):
+        """Entrega el revisor que toma la tarea: el primero libre de la lista. Con todos ocupados, espera. Los revisores
+        sin modelo propio comparten un solo turno."""
+        turnos, lista, ag = self.cfg.turnos, self.agentes["revisor"], self._agente("revisor")
+        esperando = lambda: self.p.anotar("turno_revisor_espera", tarea=tarea.id)
         if turnos is None:
-            yield
+            yield ag
             return
-        with turnos.cerrojo("revisor", lambda: self.p.anotar("turno_revisor_espera", tarea=tarea.id)):
-            with turnos.usando("revisor", ag.nombre, self.p.carpeta):
-                yield
+        if not all(a.modelo for a in lista):
+            with turnos.cerrojo("revisor", esperando):
+                with turnos.usando("revisor", ag.nombre, self.p.carpeta):
+                    yield ag
+            return
+        avisado = False
+        while True:
+            sanos = [i for i in self._elegibles("revisor") if i not in self._fuera["revisor"]]
+            for i in sanos or [lista.index(ag)]:
+                nombre = ventanilla(lista[i])
+                with turnos.intentar(nombre) as libre:
+                    if not libre:
+                        continue
+                    self._en_turno = lista[i]
+                    if self.p.estado.get("agente_revisor") != lista[i].nombre:
+                        self.p.estado["agente_revisor"] = lista[i].nombre
+                        self.p.guardar()
+                    with turnos.usando(nombre, lista[i].nombre, self.p.carpeta):
+                        yield lista[i]
+                    return
+            if not avisado:
+                avisado = True
+                esperando()
+            self.cfg.dormir(ESPERA_REVISOR_S)
 
     def _integrar(self, tarea: TareaLote, t: dict) -> None:
         """Avanza la rama del lote al commit aprobado. Repetirlo no cambia nada."""

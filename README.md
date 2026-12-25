@@ -363,7 +363,8 @@ En la web de configuración, sección **Lotes**: eliges el proyecto, el lote y e
 
 Cada **worker** tiene un principal y respaldos, de cualquier máquina. Un respaldo «entra solo» o «solo si lo pides»
 («Elegir agente»); Claude Code va siempre «solo si lo pides». Un respaldo en una máquina que está con otro lote se salta.
-Los **revisores** son un equipo para todos los proyectos: si el primero no puede, revisa el siguiente.
+Los **revisores** son un equipo para todos los proyectos: cada uno atiende un lote a la vez y se llama al primero libre de
+la lista; si no puede, revisa el siguiente. No revisa el mismo modelo que programó, si hay otro.
 
 Al elegir modelo se ofrecen los gratuitos de cada servidor y los de pago dados de alta
 (`sudo sh scripts/pi/alta_deepseek.sh` para DeepSeek); los de pago o sin probar piden confirmación. Si el servidor de

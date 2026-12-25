@@ -216,3 +216,9 @@ def test_el_tema_se_recuerda_y_no_redirige_fuera(web):
     assert "data-tema=oscuro" in web("/")[1]
     assert web("/tema?t=raro&v=https%3A%2F%2Fejemplo.invalid")[0] == 303
     assert "data-tema=auto" in web("/")[1]
+
+
+def test_no_deja_un_worker_sin_revisor_de_otro_modelo():
+    ids = [x["id"] for x in modelo()["revisores"]]
+    solo_deepseek = pr({f"excluir:{ids[0]}": "1", f"excluir:{ids[2]}": "1"})
+    assert "otro modelo" in web_equipos.comprobar(PI, solo_deepseek)
