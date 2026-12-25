@@ -114,18 +114,27 @@ def _abrir_para_otro_usuario(carpeta: Path) -> None:
                 os.chmod(ruta, modo | 0o666 | (0o111 if modo & 0o100 else 0))
 
 
+# Lo instala scripts/pi/alta_aislado.sh: corre pytest sin red ni acceso a claves.
+AISLADOR = "/usr/local/bin/capataz-aislado"
+SIN_ENCIERRO = 97
+
+
+class ErrorAislamiento(Exception):
+    """No se pudo encerrar las pruebas: el lote se detiene, nunca se corren sin encierro."""
+
+
 def _correr(cmd: list[str], carpeta: Path, tiempo: int, usuario: str | None = None):
     """Corre pytest con entorno limpio y carpeta de inicio temporal. Devuelve (código, salida) o (None, motivo).
 
-    Con `usuario`, el comando corre como ese usuario del sistema (sin llaves) mediante `sudo -n -u`.
-    sudoers solo debe dejar al capataz usar el intérprete de pruebas como ese usuario (ver README).
+    Con `usuario`, las pruebas corren como ese usuario del sistema (sin llaves) mediante `sudo -n -u`, y encerradas
+    por `capataz-aislado` (que usa su propio intérprete, el de /srv/venv-worker).
     """
     with tempfile.TemporaryDirectory(prefix="capataz-home-") as casa:
         entorno = git._entorno_limpio({"HOME": casa, "USERPROFILE": casa, "PYTHONDONTWRITEBYTECODE": "1",
                                        "PYTHONPATH": ""})
         if usuario:
             _abrir_para_otro_usuario(carpeta)
-            cmd = ["sudo", "-n", "-u", usuario, "--", *cmd]
+            cmd = ["sudo", "-n", "-u", usuario, "--", AISLADOR, *cmd[cmd.index("pytest") + 1:]]
         try:
             proc = subprocess.Popen(cmd, cwd=carpeta, env=entorno, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     start_new_session=True)
@@ -145,6 +154,8 @@ def _correr(cmd: list[str], carpeta: Path, tiempo: int, usuario: str | None = No
     texto = salida.decode("utf-8", "replace")
     if usuario and proc.returncode == 1 and texto.lstrip().startswith("sudo:"):
         return None, "sudo no dejó correr las pruebas como " + usuario + ": " + texto.strip().splitlines()[0][:200]
+    if usuario and proc.returncode == SIN_ENCIERRO:
+        raise ErrorAislamiento(_cola(texto, 2))
     return proc.returncode, texto
 
 

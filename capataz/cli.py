@@ -353,6 +353,9 @@ def _lote_cmd(a, p) -> int:
         if error:
             print("ERROR  " + error)
             return 5
+        if (a.usuario_pruebas or reglas.get("worker", {}).get("usuario_pruebas")) and not Path(_compuerta.AISLADOR).exists():
+            print("ERROR  falta el entorno aislado de pruebas: corre  sudo sh /home/capataz/capataz/scripts/pi/alta_aislado.sh")
+            return 5
         canal, aviso = (None, "") if a.sin_avisos else _canal(a.ficha)
         if aviso:
             print("AVISO  " + aviso)

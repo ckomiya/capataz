@@ -38,7 +38,7 @@ escribir_env() {   # archivo, clave, permisos
       printf "KILO_PERMISSION='%s'\n" "$3"
     } > "/etc/capataz/$1"
 }
-escribir_env kilo-worker.env kilo_clave_worker '{"edit":"allow","bash":{"*":"deny","python -m pytest*":"allow"},"webfetch":"deny","external_directory":"deny"}'
+escribir_env kilo-worker.env kilo_clave_worker '{"edit":"allow","bash":{"*":"deny","capataz-aislado*":"allow"},"webfetch":"deny","external_directory":"deny"}'
 escribir_env kilo-revisor.env kilo_clave_revisor '{"edit":"deny","bash":"deny","webfetch":"deny","external_directory":"deny"}'
 umask 022
 

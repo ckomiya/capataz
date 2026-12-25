@@ -146,14 +146,29 @@ def _leer_registro(ruta: Path) -> list[dict]:
     return leer_registro(ruta)
 
 
-def prompt_worker(texto_lote: str, tarea: TareaLote, intento: int, motivo_anterior: str) -> str:
+def _instrucciones(repo: Path, base: str) -> str:
+    """AGENTS.md o CLAUDE.md del proyecto, tal como está en la versión de partida."""
+    for nombre in ("AGENTS.md", "CLAUDE.md"):
+        try:
+            texto = git.leer_archivo(repo, base, nombre)
+        except git.ErrorGit:
+            continue
+        if texto:
+            return texto
+    return ""
+
+
+def prompt_worker(texto_lote: str, tarea: TareaLote, intento: int, motivo_anterior: str,
+                  probar: str = "python -m pytest -q", instrucciones: str = "") -> str:
     partes = [
         "Eres el worker de un capataz. Trabaja SOLO en la carpeta actual e implementa la tarea de abajo.",
         "Reglas: no borres ni debilites pruebas existentes; no uses skip ni xfail; no cambies la configuración de "
-        "pytest ni archivos opencode.json; no uses git. Antes de terminar corre `python -m pytest -q`. "
+        f"pytest ni archivos opencode.json; no uses git. Antes de terminar corre `{probar}`. "
         "Al terminar responde con un resumen corto de lo que cambiaste.",
         "Contexto del lote:\n" + texto_lote.strip(),
     ]
+    if instrucciones:  # OpenCode no las lee solo: la configuración de proyecto está apagada
+        partes.insert(2, "Instrucciones del proyecto:\n" + instrucciones[:8000].strip())
     if motivo_anterior:
         partes.append(f"El intento anterior (intento {intento - 1}) fue rechazado. Motivo:\n{motivo_anterior}\n"
                       "Corrige eso sin romper lo demás.")
@@ -520,8 +535,13 @@ class Lote:
                 trabajo.preparar(carpeta, c.repo, base)
                 try:
                     enviados = ag.transporte.enviar(carpeta) if ag.transporte else None
+                    # En esta máquina y con usuario de pruebas, el único comando permitido es el aislado.
+                    aislado = bool(c.usuario_pruebas) and ag.transporte is None
+                    pedido = prompt_worker(self.texto, tarea, intento, motivo_prev,
+                                           **({"probar": "capataz-aislado -q"} if aislado else {}),
+                                           instrucciones=_instrucciones(c.repo, base))
                     with self._observar(ag.cliente, "worker", tarea.id, ag.nombre, carpeta):
-                        r = ag.cliente.correr_tarea(prompt_worker(self.texto, tarea, intento, motivo_prev), modelo,
+                        r = ag.cliente.correr_tarea(pedido, modelo,
                                                     ag.limites or c.limites_worker, c.frases_cupo, titulo=f"capataz-worker-{tarea.id}",
                                                     al_abrir=guardar_sesion)
                     if r.quieta_tras_abort is not False:

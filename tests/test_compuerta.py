@@ -1,7 +1,9 @@
 import subprocess
+import sys
 
 import pytest
 
+from capataz import compuerta
 from capataz.cli import main
 from capataz.compuerta import es_archivo_de_pruebas, evaluar, informe, pruebas_de
 from capataz.paquete import Tarea, leer_tarea
@@ -225,7 +227,11 @@ exec "$@"
 
 
 @pytest.mark.skipif(__import__("os").name != "posix", reason="sudo y permisos solo en Linux")
-def test_las_pruebas_corren_con_sudo_como_el_usuario_pedido(repo, falso_sudo):
+def test_las_pruebas_corren_con_sudo_como_el_usuario_pedido(repo, falso_sudo, tmp_path, monkeypatch):
+    aislador = tmp_path / "capataz-aislado"  # de mentira: aquí solo interesa cómo se llama
+    aislador.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B -m pytest "$@"\n', encoding="utf-8")
+    aislador.chmod(0o755)
+    monkeypatch.setattr(compuerta, "AISLADOR", str(aislador))
     _git(repo, "checkout", "-q", "-B", "cabeza", "base")
     _commit(repo, {"tests/test_calc.py": PRUEBAS + "\n\ndef test_n():\n    assert sumar(-1, 1) == 0\n"}, "worker")
     v = evaluar(repo, "base", "cabeza", Tarea(pruebas_nuevas_minimas=1), usuario="worker")
@@ -233,7 +239,7 @@ def test_las_pruebas_corren_con_sudo_como_el_usuario_pedido(repo, falso_sudo):
     lineas = falso_sudo.read_text(encoding="utf-8").splitlines()
     comandos, modos = lineas[0::2], lineas[1::2]
     assert len(comandos) == 3  # dos conteos y la suite
-    assert all(c.startswith("-n -u worker -- ") and " -B -m pytest " in c for c in comandos)
+    assert all(c.startswith(f"-n -u worker -- {aislador} -p no:cacheprovider") for c in comandos)
     assert set(modos) == {"777"}  # la carpeta queda abierta para el otro usuario
 
 
