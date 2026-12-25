@@ -51,6 +51,7 @@ class Revision:
     intentos: int = 1        # cuántas veces se le pidió (se repite si se queda sin novedades)
     tokens: dict | None = None  # suma de todas las sesiones de esta revisión; None si OpenCode no los informa
     renueva: float | None = None  # con pausa por cupo: cuándo se renueva (epoch), si se sabe
+    en_caja: bool = False    # las pruebas de este cambio corrieron en la caja
 
 
 def leer_veredicto(texto: str):
@@ -89,6 +90,15 @@ def revisar(cliente: ClienteOpenCode, modelo: str, repo: Path, base: str, cabeza
     tarea = leer_tarea(tarea_ruta)
     v = _compuerta.evaluar(repo, base, cabeza, tarea, python, tiempo_pruebas, usuario_pruebas)
     informe = _compuerta.informe(v)
+    rev = _juzgar(cliente, modelo, repo, base, cabeza, tarea_ruta, v, informe, limites, frases_cupo, intentos,
+                  al_revisar)
+    rev.en_caja = v.en_caja
+    return rev
+
+
+def _juzgar(cliente, modelo, repo, base, cabeza, tarea_ruta, v, informe, limites, frases_cupo, intentos,
+            al_revisar) -> Revision:
+    """Lo que viene después de la compuerta."""
     if v.resultado != "aprobado":
         return Revision("rechazo_compuerta" if v.resultado == "rechazo" else "fallo_pruebas",
                         "la compuerta no aprueba; no se gasta revisor", informe)

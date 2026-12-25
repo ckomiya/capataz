@@ -665,3 +665,18 @@ def test_sin_corte_no_se_cancela_nada(tmp_path, repo, paquete):
                        revisar_con("aprobado"))
     assert lote.correr() == "terminado" and cfg.worker.abortados == []
     assert all(t["sesion_worker"] is None for t in lote.p.estado["tareas"])
+
+
+@pytest.mark.parametrize("usuario", [None, "worker"])
+def test_la_pizarra_dice_si_las_pruebas_corrieron_en_la_caja(tmp_path, repo, paquete, monkeypatch, usuario):
+    import sys
+    from capataz import compuerta
+    original = compuerta._correr    # sin sudo en las pruebas: se corre igual, sin cambiar de usuario
+    monkeypatch.setattr(compuerta, "_correr", lambda cmd, carpeta, tiempo, _u=None: original(cmd, carpeta, tiempo))
+    lote, _ = montar(tmp_path, repo, paquete, {"T1": accion_buena("sumar3")}, python=sys.executable,
+                     usuario_pruebas=usuario)
+    lote.correr()
+    eventos = {e["evento"]: e for e in map(json.loads, lote.p.ruta_registro.read_text(encoding="utf-8").splitlines())
+               if e.get("tarea") == "T1"}
+    assert eventos["compuerta_iniciada"].get("caja", False) is bool(usuario)
+    assert eventos["revision"].get("en_caja", False) is bool(usuario)

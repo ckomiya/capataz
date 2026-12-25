@@ -52,6 +52,7 @@ class ReglaResultado:
 class Veredicto:
     reglas: list[ReglaResultado] = field(default_factory=list)
     salida_pruebas: str = ""  # salida real de pytest sobre lo que hizo el worker (regla 7), para el revisor
+    en_caja: bool = False    # la suite de lo que hizo el worker corrió encerrada por capataz-aislado
 
     @property
     def resultado(self) -> str:
@@ -240,6 +241,7 @@ def evaluar(repo: Path, base: str, cabeza: str, tarea: Tarea | None = None, pyth
             anotar(6, fallas)
         cod, salida = _correr(cmd + ["-q"], c_cabeza, tiempo, usuario)
         v.salida_pruebas = salida if cod is not None else ""
+        v.en_caja = bool(usuario) and cod is not None
         anotar(7, [] if cod == 0 else [f"pytest terminó con código {cod}: " + _cola(salida)] if cod is not None
                else [salida])
     # 8

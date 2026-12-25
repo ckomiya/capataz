@@ -652,7 +652,8 @@ class Lote:
             t["segundos_revisor"] = round(t["segundos_revisor"] + rev.segundos, 1)
             t["tokens_revisor"] = sumar_tokens(t.get("tokens_revisor"), rev.tokens)
             self.p.anotar("revision", tarea=tarea.id, decision=rev.decision, motivo=rev.motivo[:600],
-                          intentos_revisor=rev.intentos, segundos=rev.segundos, tokens=rev.tokens)
+                          intentos_revisor=rev.intentos, segundos=rev.segundos, tokens=rev.tokens,
+                          **({"en_caja": True} if rev.en_caja else {}))
             if rev.decision == "pausa_cupo":
                 return self._pausar(tarea, t, "revisor", rev.motivo)
             if rev.decision == "aprobado":
@@ -713,7 +714,8 @@ class Lote:
                     # Con otro revisor a mano, a uno mudo no se le insiste: cada intento son minutos con el turno tomado.
                     hay_otro = modelo != modelos[-1] or len(self._fuera["revisor"]) + 1 < len(self.agentes["revisor"])
                     with self._turno_revisor(tarea, ag):  # la compuerta y el revisor, de a un lote
-                        self.p.anotar("compuerta_iniciada", tarea=tarea.id)
+                        self.p.anotar("compuerta_iniciada", tarea=tarea.id,
+                                      **({"caja": True} if c.usuario_pruebas else {}))
                         with self._observar(ag.cliente, "revisor", tarea.id, ag.nombre):
                             rev = c.revisar(ag.cliente, modelo, c.repo, base, sha, tarea.ruta, c.python, c.tiempo_pruebas,
                                             c.limites_revisor, c.frases_cupo, intentos=1 if hay_otro else 3,

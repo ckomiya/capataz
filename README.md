@@ -96,7 +96,7 @@ Para dejar el monitor (`capataz-monitor`, un repositorio aparte que hoy es priva
 
 | En la pizarra | Qué significa |
 | --- | --- |
-| `tarea_lanzada`, `compuerta_iniciada`, `revisor_lanzado` | La posta pasa al worker, a la compuerta o al revisor. El último de los tres manda, hasta que llega `revision` u otro final |
+| `tarea_lanzada`, `compuerta_iniciada`, `revisor_lanzado` | La posta pasa al worker, a la compuerta o al revisor. El último de los tres manda, hasta que llega `revision` u otro final. Con `usuario_pruebas`, `compuerta_iniciada` lleva `caja` y `revision` lleva `en_caja` (las pruebas corrieron encerradas) |
 | `agentes` y `proyecto` en `estado.json` | Rol, herramienta, versión, máquina y sistema. Se copian de la ficha: son datos declarados, no detectados. El líder sale de la sección opcional `[lider]` |
 | `cuota.json` | Lo que gastó el líder, copiado del paquete si se corrió `analista anotar` antes de fusionarlo |
 | `tokens_worker` y `tokens_revisor` por tarea | Suma de los intentos, según OpenCode. `null` significa que OpenCode no los informó, no que fueron cero. Lo gastado en un intento cortado por un apagón no se cuenta |
