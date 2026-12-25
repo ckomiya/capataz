@@ -14,27 +14,33 @@ RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
 PREDETERMINADA="ejemplos/pi/ficha.toml"
 FICHA="${FICHA:-$PREDETERMINADA}"   # relativa a la carpeta del capataz, que es donde corre el servicio
 [ -f "$RAIZ/$FICHA" ] || { echo "no existe la ficha $RAIZ/$FICHA"; exit 1; }
-AJUSTES_WORKER=""
-if [ -n "$WORKER" ]; then
-    AJUSTES_WORKER="$HOME/.config/capataz/ajustes-lotes/worker-$$.json"
-    elegido="$(WORKER="$WORKER" python3 - "$RAIZ" "$FICHA" "$AJUSTES_WORKER" <<'PY'
+AJUSTES_WORKER="$HOME/.config/capataz/ajustes-lotes/worker-$$.json"
+elegido="$(WORKER="$WORKER" DEV="${DEV:-pi}" python3 - "$RAIZ" "$FICHA" "$AJUSTES_WORKER" <<'PY'
 import os, sys
 from pathlib import Path
 raiz, ficha, destino = sys.argv[1:]
 sys.path.insert(0, raiz)
 from capataz import ajustes, equipos, web_config
 try:
-    carpeta = Path(raiz, ficha).parent
-    usada, maquina, lote = equipos.para_lote(web_config.fichas(carpeta), ajustes.leer(), Path(ficha).name,
-                                             os.environ["WORKER"])
+    carpeta, actuales = Path(raiz, ficha).parent, ajustes.leer()
+    todas, worker = web_config.fichas(carpeta), os.environ["WORKER"]
+    if not worker and actuales.get("equipos"):   # sin elegir: el primero del proyecto en esa máquina
+        worker = equipos.por_defecto(todas, actuales, Path(ficha).name, os.environ["DEV"])
+        if not worker:
+            sys.exit(f"el proyecto no tiene un worker en {os.environ['DEV']}: elige uno con WORKER=NOMBRE")
+    if worker:
+        usada, maquina, lote = equipos.para_lote(todas, actuales, Path(ficha).name, worker)
+        ajustes.guardar(lote, destino)
+        print(Path(ficha).parent / usada, maquina)
 except (OSError, ValueError, KeyError) as e:
     sys.exit(f"no se puede lanzar con ese worker: {e}")
-ajustes.guardar(lote, destino)
-print(Path(ficha).parent / usada, maquina)
 PY
 )" || exit 1
+if [ -n "$elegido" ]; then
     FICHA="${elegido% *}"
     DEV="${elegido##* }"
+else
+    AJUSTES_WORKER=""
 fi
 DEV="${DEV:-pi}"   # la máquina que hace de dev: sus agentes worker son los de este lote
 case "$DEV" in *[!a-z0-9]*) echo "DEV no válido: $DEV"; exit 1 ;; esac

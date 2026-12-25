@@ -3,6 +3,7 @@
 El archivo (`~/.config/capataz/ajustes.json`, o el de CAPATAZ_AJUSTES) guarda:
   alias:  un nombre por combinación de máquina, rol y programa, para todos los proyectos;
   fichas: por cada ficha, el orden de sus agentes, el uso de cada uno (activo, a_pedido o apagado) y su modelo.
+  equipos: los workers, el equipo de revisores y qué workers atienden cada proyecto (ver equipos.py).
 Cambia alias, orden, uso y modelo de los agentes, y puede añadir agentes que copian a uno de la ficha (mismo servidor,
 misma máquina) con otro modelo. Nunca escribe direcciones, claves ni rutas.
 Cada lote lleva una copia tomada al lanzarlo, así que un cambio vale desde el siguiente lote.
@@ -42,7 +43,8 @@ def leer(archivo: Path | None = None) -> dict:
         raise ValueError("el archivo de ajustes no tiene el formato esperado")
     return {"alias": datos.get("alias", {}), "fichas": datos.get("fichas", {}),
             # maestro: agentes creados en la web; quitados: los de las fichas que Chris sacó del maestro
-            **{k: datos[k] for k in ("maestro", "quitados") if isinstance(datos.get(k), list) and datos[k]}}
+            **{k: datos[k] for k in ("maestro", "quitados") if isinstance(datos.get(k), list) and datos[k]},
+            **({"equipos": datos["equipos"]} if isinstance(datos.get("equipos"), dict) and datos["equipos"] else {})}
 
 
 def guardar(datos: dict, archivo: Path | None = None) -> None:

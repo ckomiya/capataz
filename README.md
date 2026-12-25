@@ -84,7 +84,7 @@ El alta crea el usuario `monitor`, que solo puede leer esa carpeta. Las pizarras
 
 Mientras un agente OpenCode o Kilo trabaja, la pizarra tiene además `actividad.json`: `hora`, `tarea`, `quien` (worker o revisor), `agente`, `accion`, `archivo` (o `null`) y `pasos`. Solo metadatos (nunca texto, código ni comandos); se borra al terminar el turno del agente y no se sube a GitHub.
 
-`python3 -m capataz equipos` muestra los workers y el equipo de revisores que salen de las fichas y los ajustes de hoy. Para lanzar con uno de ellos: `WORKER=NOMBRE sh ~/capataz/scripts/pi/lanzar.sh PIZARRA L-001`, o «Lotes» en la web. La máquina del lote es la de su principal.
+`python3 -m capataz equipos` muestra los workers y el equipo de revisores (lo guardado en la web; antes de guardar nada, lo que sale de las fichas). Para lanzar con uno de ellos: `WORKER=NOMBRE sh ~/capataz/scripts/pi/lanzar.sh PIZARRA L-001`, o «Lotes» en la web. La máquina del lote es la de su principal.
 
 Cada lanzamiento deja además `equipo-<proyecto>.json` junto a la pizarra, con los agentes de la ficha y su orden, para el monitor. Tras cambiar la ficha se puede actualizar sin lanzar: `python3 -m capataz equipo --ficha ejemplos/pi/ficha-monitor.toml --destino /srv/pizarras`.
 
@@ -306,7 +306,7 @@ El servicio `capataz-escucha` solo atiende el chat de la ficha y no lanza lotes 
 
 ### Web de configuración
 
-En «Agentes» cambias su nombre (uno por máquina, rol y programa, para todos los proyectos) y en «Proyectos», su orden (principal y respaldos) y su uso (activo, a pedido o apagado). No toca las fichas: guarda `~/.config/capataz/ajustes.json`, que se aplica encima. Vale desde el siguiente lote. Instalar (pide la contraseña), y repetir tras cada `git pull`:
+Cuatro secciones: **Workers** (nombre, principal y respaldos), **Revisores** (un equipo para todo el capataz), **Proyectos** (qué workers atienden cada uno y qué revisores no pueden verlo) y **Lotes**. No toca las fichas: guarda `~/.config/capataz/ajustes.json`, que se aplica encima. Vale desde el siguiente lote. Instalar (pide la contraseña), y repetir tras cada `git pull`:
 
 ```
 sudo sh /home/capataz/capataz/scripts/pi/alta_config.sh
@@ -357,27 +357,17 @@ Si quedan tareas escaladas o bloqueadas, `python -m capataz analista cierre --pr
 
 ## Ejecutar un lote desde la web
 
-En la web de configuración, sección **Lotes**: eliges el proyecto, el lote y la máquina, y confirmas. Hace lo mismo que
-`SUBIR=1 sh scripts/pi/lanzar.sh /srv/pizarras/<proyecto>-L-NNN L-NNN`. Se instala con `sudo sh scripts/pi/alta_config.sh`.
-La web solo deja la solicitud; la cumple el servicio `capataz-lanzador`. Si la ficha del proyecto no tiene worker en una máquina,
-se usa la de otra ficha del mismo repositorio (en `gastos-exp`, la laptop sale de `ficha-prueba-laptop.toml`).
+En la web de configuración, sección **Lotes**: eliges el proyecto, el lote y el worker, y confirmas. Hace lo mismo que
+`SUBIR=1 WORKER=NOMBRE sh scripts/pi/lanzar.sh /srv/pizarras/<proyecto>-L-NNN L-NNN`. Se instala con
+`sudo sh scripts/pi/alta_config.sh`. La web solo deja la solicitud; la cumple el servicio `capataz-lanzador`.
 
-En **Proyectos** se elige el modelo de cada agente entre los gratuitos que ofrece su servidor y los de pago dados de
-alta (`sudo sh scripts/pi/alta_deepseek.sh` para DeepSeek); los de pago o sin probar piden confirmación. El agente
-`pi-pago-worker` viene apagado: ponlo «A pedido» para que solo entre si lo eliges en «Elegir agente».
+Cada **worker** tiene un principal y respaldos, de cualquier máquina. Un respaldo «entra solo» o «solo si lo pides»
+(«Elegir agente»); Claude Code va siempre «solo si lo pides». Un respaldo en una máquina que está con otro lote se salta.
+Los **revisores** son un equipo para todos los proyectos: si el primero no puede, revisa el siguiente.
 
-En **Agentes** está el maestro: se crean (nombre, máquina, programa y rol) y se quitan los que ningún proyecto use.
-En **Proyectos**, con **Añadir** se elige uno de esos agentes con su modelo, y **Quitar** vale para cualquiera mientras
-quede un principal.
-
-Cada proyecto tiene **una sola lista de workers**, que puede mezclar máquinas: el primero activo es el principal y los
-demás son respaldo. Al pulsar «Ejecutar» viene elegida la máquina del principal; si eliges otra, sus agentes pasan
-delante. Un respaldo en una máquina que está con otro lote se salta.
-
-Cada modelo dice de dónde viene (OpenCode, Kilo, DeepSeek…) y si es gratis, de pago o local.
-
-En **Proyectos**, un agente cuyo modelo ya no ofrece su servidor OpenCode sale como **No disponible** (lo revisa
-`capataz-lanzador`; sin respuesta del servidor no se marca nada).
+Al elegir modelo se ofrecen los gratuitos de cada servidor y los de pago dados de alta
+(`sudo sh scripts/pi/alta_deepseek.sh` para DeepSeek); los de pago o sin probar piden confirmación. Si el servidor de
+un modelo ya no lo ofrece, sale como **No disponible** (sin respuesta del servidor no se marca nada).
 
 Reglas entre lotes (sin IA; las aplica el botón, no la orden a mano):
 

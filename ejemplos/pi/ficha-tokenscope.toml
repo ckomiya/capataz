@@ -5,7 +5,7 @@ etapa = "crecimiento"         # mvp | crecimiento | mantenimiento
 criticidad = "prototipo"      # prototipo | critico
 prioridad = "cuota"           # cuota | rapidez
 cuota_max_lote = 200000       # tokens ponderados de Claude por lote
-proveedores_permitidos = ["opencode", "openrouter", "llamacpp", "deepseek"]
+proveedores_permitidos = ["opencode", "openrouter", "llamacpp", "deepseek", "claude"]
 rama_principal = "master"
 hogar_control = "pi"          # máquina donde vive el capataz
 remoto = "git@github.com:ckomiya/tokenscope.git"
@@ -155,6 +155,28 @@ clave_api_archivo = "~/.config/capataz/puente_clave"
 carpeta_trabajo = "~/.capataz-puente/carpeta-worker"   # en la laptop
 version_opencode = "1.19.6"
 modelo = "opencode/mimo-v2.6-flash-free"
+
+# Claude Code en la laptop: apagado hasta que lo sumes como respaldo de un worker en la web (siempre «solo si lo pides»).
+[[agente]]
+nombre = "laptop-claude-worker"
+alias = "QUIRÓN"
+maquina = "laptop"
+herramienta = "claude"
+roles = ["worker"]
+estado = "retirado"
+a_pedido = true
+api = "http://127.0.0.1:4100"
+api_archivos = "http://127.0.0.1:4100"
+clave_api_archivo = "~/.config/capataz/puente_clave"
+carpeta_trabajo = "~/.capataz-puente/carpeta-worker"
+modelo = "claude/sonnet"
+
+[[modelo]]
+id = "claude/sonnet"
+grupo_cupo = "claude-pro"
+gratuito = false
+aprobado = true
+roles = ["worker"]
 
 [[modelo]]
 id = "deepseek/deepseek-chat"
