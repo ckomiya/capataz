@@ -2,8 +2,8 @@
 
 El archivo (`~/.config/capataz/ajustes.json`, o el de CAPATAZ_AJUSTES) guarda:
   alias:  un nombre por combinación de máquina, rol y programa, para todos los proyectos;
-  fichas: por cada ficha, el orden de sus agentes y el uso de cada uno (activo, a_pedido o apagado).
-Solo cambia alias, orden y uso de agentes que la ficha ya declara: nunca direcciones, claves, rutas ni modelos.
+  fichas: por cada ficha, el orden de sus agentes, el uso de cada uno (activo, a_pedido o apagado) y su modelo.
+Solo cambia alias, orden, uso y modelo de agentes que la ficha ya declara: nunca direcciones, claves ni rutas.
 Cada lote lleva una copia tomada al lanzarlo, así que un cambio vale desde el siguiente lote.
 """
 from __future__ import annotations
@@ -15,6 +15,16 @@ from pathlib import Path
 
 USOS = ("activo", "a_pedido", "apagado")
 ALIAS_VALIDO = re.compile(r"[\w \-]{1,20}")
+MODELO_VALIDO = re.compile(r"[a-z0-9-]{1,30}/[A-Za-z0-9._:/-]{1,100}")
+
+
+def gratuito(modelo: str) -> bool:
+    """Los gratuitos se reconocen por el nombre; el modelo local de la Pi no cuesta."""
+    return modelo.endswith(("-free", ":free")) or modelo.startswith("llamacpp/")
+
+
+def proveedor(modelo: str) -> str:
+    return modelo.split("/", 1)[0]
 
 
 def ruta() -> Path:
@@ -54,12 +64,28 @@ def aplicar(datos: dict, nombre_ficha: str, ajustes: dict) -> dict:
         return datos
     propios = ajustes["fichas"].get(nombre_ficha) or {}
     usos, orden = propios.get("uso") or {}, propios.get("orden") or []
+    elegidos = propios.get("modelo") or {}
+    modelos = [dict(m) for m in datos.get("modelo", []) if isinstance(m, dict)]
+    proveedores: set = set()
     agentes = []
     for original in lista:
         a = dict(original)
         alias = ajustes["alias"].get(combinacion(a))
         if alias:
             a["alias"] = alias
+        elegido = elegidos.get(a.get("nombre"))
+        if elegido and elegido != a.get("modelo"):
+            if not isinstance(elegido, str) or not MODELO_VALIDO.fullmatch(elegido):
+                raise ValueError("modelo no válido en los ajustes")
+            a["modelo"] = elegido
+            proveedores.add(proveedor(elegido))
+            entrada = next((m for m in modelos if m.get("id") == elegido), None)
+            if entrada is None:   # elegido en la web: se declara para que la ficha siga siendo válida
+                entrada = {"id": elegido, "grupo_cupo": f"elegido-{proveedor(elegido)}",
+                           "gratuito": gratuito(elegido), "aprobado": True, "roles": []}
+                modelos.append(entrada)
+            entrada["aprobado"] = True
+            entrada["roles"] = sorted({*(entrada.get("roles") or []), *(a.get("roles") or [])})
         uso = usos.get(a.get("nombre"))
         if uso == "apagado":
             a["estado"] = "retirado"
@@ -72,4 +98,11 @@ def aplicar(datos: dict, nombre_ficha: str, ajustes: dict) -> dict:
     if orden:  # los «a pedido» quedan al final: nunca son el primero de la fila
         puesto = {n: i for i, n in enumerate(orden)}
         agentes.sort(key=lambda a: (a.get("a_pedido") is True, puesto.get(a.get("nombre"), len(puesto))))
-    return {**datos, "agente": agentes}
+    res = {**datos, "agente": agentes}
+    if proveedores:
+        res["modelo"] = modelos
+        proyecto = datos.get("proyecto")
+        if isinstance(proyecto, dict):
+            permitidos = list(proyecto.get("proveedores_permitidos") or [])
+            res["proyecto"] = {**proyecto, "proveedores_permitidos": permitidos + sorted(proveedores - set(permitidos))}
+    return res

@@ -112,8 +112,24 @@ def cambiar_nombres(actuales: dict, todas: dict[str, dict], formulario: dict[str
     return nuevos
 
 
-def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str]) -> dict:
-    """Los ajustes que resultan del formulario de un proyecto (orden y uso). ValueError si algo no vale."""
+def opciones_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str) -> dict[str, str]:
+    """{modelo: marca} de lo que se puede elegir para un agente: gratuitos, los de pago dados de alta y los de la
+    ficha, siempre entre lo que ofrece hoy su servidor. Vacío si no hay datos del servidor."""
+    ofrecidos = ((_lotes_de(catalogo, nombre) or {}).get("modelos") or {}).get(agente["nombre"]) or []
+    pagados = set(catalogo.get("de_pago") or [])
+    probados = {m.get("id") for m in datos.get("modelo", [])
+                if m.get("aprobado") is True and set(agente.get("roles", [])) <= set(m.get("roles") or [])}
+    res = {}
+    for m in ofrecidos:
+        pago = ajustes.proveedor(m) in pagados and not ajustes.gratuito(m)
+        if ajustes.MODELO_VALIDO.fullmatch(m) and (pago or ajustes.gratuito(m) or m in probados):
+            marcas = (["de pago"] if pago else []) + ([] if m in probados else ["sin probar"])
+            res[m] = ", ".join(marcas)
+    return res
+
+
+def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str], catalogo: dict | None = None) -> dict:
+    """Los ajustes que resultan del formulario de un proyecto (orden, uso y modelo). ValueError si algo no vale."""
     nombre = formulario.get("ficha", "")
     if nombre not in todas:
         raise ValueError("esa ficha no existe")
@@ -130,6 +146,21 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str]) 
                 raise ValueError("uso no válido")
             if uso != _uso(a):
                 usos[a["nombre"]] = uso
+    elegidos = dict((actuales["fichas"].get(nombre) or {}).get("modelo") or {})
+    originales = {a["nombre"]: a.get("modelo") for a in todas[nombre]["agente"]}
+    for a in vista:
+        modelo = formulario.get(f"modelo:{a['nombre']}")
+        if modelo is None or modelo == a.get("modelo"):
+            continue
+        if modelo == originales.get(a["nombre"]):
+            elegidos.pop(a["nombre"], None)
+            continue
+        opciones = opciones_de_modelo(todas[nombre], a, catalogo or {}, nombre)
+        if modelo not in opciones:
+            raise ValueError("ese modelo no se puede elegir ahora")
+        if opciones[modelo] and "confirmo" not in formulario:
+            raise ValueError(f"{modelo} es {opciones[modelo]}: marca la casilla de confirmación y guarda otra vez")
+        elegidos[a["nombre"]] = modelo
     if "mover" in formulario:
         agente, _, paso = formulario["mover"].rpartition(":")
         fila = next((f for f in _filas(vista) if agente in [a["nombre"] for a in f]), None)
@@ -141,7 +172,8 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str]) 
             x, y = orden.index(nombres[i]), orden.index(nombres[j])
             orden[x], orden[y] = orden[y], orden[x]
     cambio_orden = orden != [a["nombre"] for a in vista] or (actuales["fichas"].get(nombre) or {}).get("orden")
-    propios = {**({"uso": usos} if usos else {}), **({"orden": orden} if cambio_orden else {})}
+    propios = {**({"uso": usos} if usos else {}), **({"orden": orden} if cambio_orden else {}),
+               **({"modelo": elegidos} if elegidos else {})}
     if propios:
         nuevos["fichas"][nombre] = propios
     else:
@@ -199,6 +231,7 @@ nav a[aria-current]{background:var(--azul);border-color:var(--azul);color:var(--
 .orden button+button{border-top:1px solid var(--borde)}.orden button:disabled{color:var(--borde);cursor:default}
 .orden svg{width:1.1rem;height:1.1rem;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .marca{display:inline-block;border:1px solid var(--borde);border-radius:999px;padding:0 .55rem;font-size:.75rem;margin-left:.4rem;background:var(--caja)}
+.modelo{margin:.3rem 0;width:100%}
 .marca.caido{border-color:#c77700;color:#c77700;font-weight:600}
 .suave{color:var(--suave);font-size:.85rem}input,select,button{font:inherit;color:var(--texto);background:var(--caja);border:1px solid var(--borde);border-radius:.6rem;padding:.45rem .7rem;max-width:100%}
 button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--azul);outline-offset:2px}
@@ -275,6 +308,19 @@ def _modelo_corto(modelo: str) -> str:
     return modelo.split("/")[-1].removesuffix("-free").removesuffix(":free")
 
 
+def _selector_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str) -> str:
+    actual = str(agente.get("modelo") or "")
+    opciones = opciones_de_modelo(datos, agente, catalogo, nombre)
+    if not opciones:
+        return escape(_modelo_corto(actual or "sin datos"))
+    if actual not in opciones:
+        opciones = {actual: "no disponible", **opciones}
+    return (f"<select class=modelo name='modelo:{escape(agente['nombre'])}' aria-label='Modelo de {escape(agente['nombre'])}'>"
+            + "".join(f"<option value='{escape(m)}'{' selected' if m == actual else ''}>"
+                      f"{escape(_modelo_corto(m))}{escape(f' ({marca})') if marca else ''}</option>"
+                      for m, marca in opciones.items()) + "</select>")
+
+
 def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, aviso: str = "",
            tema: str = "auto", catalogo: dict | None = None) -> bytes:
     if nombre not in todas:
@@ -315,15 +361,18 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
                 f"<div class='{clase}'><div class=orden>{flechas}</div><div class=datos>"
                 f"<b>{escape(str(a.get('alias') or a['nombre']))}</b><span class=marca>{etiqueta}</span>"
                 + ("<span class='marca caido'>No disponible</span>" if a["nombre"] in faltan else "") + "<br>"
-                f"{escape(_modelo_corto(str(a.get('modelo') or 'sin datos')))}<br>"
+                + _selector_de_modelo(todas[nombre], a, catalogo or {}, nombre) + "<br>"
                 f"<span class=suave>{escape(str(a.get('herramienta')))} · {ident}</span></div>"
                 f"<select name='uso:{ident}' aria-label='Uso de {ident}'>"
                 + "".join(f"<option value={u}{' selected' if u == uso else ''}>{NOMBRES_USO[u]}</option>" for u in opciones)
                 + "</select></div>")
+    if "<select class=modelo" in "".join(partes):
+        partes.append("<p><label><input type=checkbox name=confirmo value=1> Confirmo usar un modelo de pago o sin "
+                      "probar (algunos gratuitos guardan lo que reciben)</label></p>")
     partes.append("<p class=acciones><button class=primario>Guardar</button> "
                   "<button name=restablecer value=1>Volver a la ficha original</button></p>"
                   "<p class=suave>Los cambios valen desde el siguiente lote que lances. «Volver a la ficha original» "
-                  "deshace el orden y el uso de este proyecto, no los nombres de los agentes.</p></form>" + _salir(token))
+                  "deshace el orden, el uso y los modelos de este proyecto, no los nombres de los agentes.</p></form>" + _salir(token))
     return _documento("".join(partes), tema, f"/?ficha={quote(nombre)}")
 
 
@@ -569,7 +618,8 @@ class _Peticion(BaseHTTPRequestHandler):
         with self.server.cerrojo:
             try:
                 todas, actuales = fichas(self.server.fichas), ajustes.leer()
-                nuevos = (cambiar_nombres if de_nombres else cambiar)(actuales, todas, formulario)
+                nuevos = (cambiar_nombres(actuales, todas, formulario) if de_nombres
+                          else cambiar(actuales, todas, formulario, self._catalogo()))
                 problema = comprobar(self.server.fichas, nuevos)
                 if problema:
                     raise ValueError(problema)

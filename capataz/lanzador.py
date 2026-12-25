@@ -229,16 +229,22 @@ def modelos_del_servidor(ruta_ficha: Path, agente: str) -> set[str] | None:
         return None
 
 
+def de_pago(casa: Path) -> set[str]:
+    """Proveedores de pago dados de alta en la Pi (los anota el script de alta; aquí no hay claves)."""
+    datos = _leer_json(Path(casa) / ".config" / "capataz" / "de_pago.json", [])
+    return {str(x) for x in datos} if isinstance(datos, list) else set()
+
+
 def sin_modelo(ruta_ficha: Path, datos: dict, vistos: dict) -> list[str]:
     """Agentes (sin contar los retirados) cuyo modelo fijo ya no figura en su servidor."""
     res = []
     for a in datos.get("agente", []):
-        if a.get("estado") != "activo" or a.get("herramienta") not in HERRAMIENTAS or not a.get("modelo"):
+        if a.get("herramienta") not in HERRAMIENTAS or not a.get("modelo"):
             continue
         servidor = str(a.get("api"))
         if vistos.get(servidor) is None:
             vistos[servidor] = modelos_del_servidor(ruta_ficha, a["nombre"])
-        if vistos[servidor] is not None and a["modelo"] not in vistos[servidor]:
+        if a.get("estado") == "activo" and vistos[servidor] is not None and a["modelo"] not in vistos[servidor]:
             res.append(a["nombre"])
     return res
 
@@ -250,8 +256,11 @@ def refrescar(carpeta_fichas: Path, casa: Path, traer_antes: bool = True) -> Non
     vistos: dict = {}
     for n, d in todas.items():
         proyectos[n]["sin_modelo"] = sin_modelo(Path(carpeta_fichas) / n, d, vistos)
+        proyectos[n]["modelos"] = {a["nombre"]: sorted(vistos[str(a.get("api"))]) for a in d["agente"]
+                                   if a.get("herramienta") in HERRAMIENTAS and vistos.get(str(a.get("api")))}
     _escribir_json(carpeta(casa) / "catalogo.json",
-                   {"hora": time.time(), "proyectos": proyectos, "mensaje": anterior.get("mensaje", "")})
+                   {"hora": time.time(), "proyectos": proyectos, "mensaje": anterior.get("mensaje", ""),
+                    "de_pago": sorted(de_pago(casa))})
 
 
 # --- cumplir una solicitud -------------------------------------------------------------------------------

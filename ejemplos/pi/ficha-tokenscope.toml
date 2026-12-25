@@ -5,7 +5,7 @@ etapa = "crecimiento"         # mvp | crecimiento | mantenimiento
 criticidad = "prototipo"      # prototipo | critico
 prioridad = "cuota"           # cuota | rapidez
 cuota_max_lote = 200000       # tokens ponderados de Claude por lote
-proveedores_permitidos = ["opencode", "openrouter", "llamacpp"]
+proveedores_permitidos = ["opencode", "openrouter", "llamacpp", "deepseek"]
 rama_principal = "master"
 hogar_control = "pi"          # máquina donde vive el capataz
 remoto = "git@github.com:ckomiya/tokenscope.git"
@@ -68,6 +68,21 @@ carpeta_trabajo = "/srv/trabajo-worker"
 version_opencode = "1.19.6"
 modelo = "llamacpp/qwen3-4b"
 
+# De pago: apagado hasta dar la clave (scripts/pi/alta_deepseek.sh). En la web: «A pedido» y el modelo.
+[[agente]]
+nombre = "pi-pago-worker"
+alias = "MORBIUS"
+maquina = "pi"
+herramienta = "opencode"
+roles = ["worker"]
+estado = "retirado"
+a_pedido = true
+api = "http://127.0.0.1:4096"
+clave_api_archivo = "~/.config/capataz/opencode_clave_worker"
+carpeta_trabajo = "/srv/trabajo-worker"
+version_opencode = "1.19.6"
+modelo = "deepseek/deepseek-chat"
+
 [[agente]]
 nombre = "pi-openrouter-revisor"   # el mismo servidor que pi-opencode-revisor, con un modelo de OpenRouter
 alias = "ARGOS"
@@ -106,6 +121,13 @@ clave_api_archivo = "~/.config/capataz/opencode_clave"   # la ruta, nunca la cla
 carpeta_trabajo = "/srv/revisor-trabajo"
 version_opencode = "1.19.6"
 modelo = "opencode/mimo-v2.6-flash-free"
+
+[[modelo]]
+id = "deepseek/deepseek-chat"
+grupo_cupo = "deepseek-pago"
+gratuito = false
+aprobado = true
+roles = ["worker"]
 
 [[modelo]]
 id = "llamacpp/qwen3-4b"
