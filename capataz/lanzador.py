@@ -227,7 +227,7 @@ def _fichas(carpeta_fichas: Path) -> dict[str, dict]:
 def modelos_del_servidor(ruta_ficha: Path, agente: str) -> set[str] | None:
     """Lo que ofrece hoy el servidor de ese agente; None si no se pudo preguntar (sin datos, no «no disponible»)."""
     try:
-        return set(cliente_desde_ficha(ruta_ficha, agente)[0].listar_modelos())
+        return set(cliente_desde_ficha(ruta_ficha, agente, cualquiera=True)[0].listar_modelos())
     except (ErrorApi, OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -257,9 +257,13 @@ def refrescar(carpeta_fichas: Path, casa: Path, traer_antes: bool = True) -> Non
     todas = _fichas(carpeta_fichas)
     proyectos = {n: proyecto_de(d, casa, traer_antes, fichas_por_maquina(todas, n)) for n, d in todas.items()}
     vistos: dict = {}
+    crudas = fichas(carpeta_fichas)   # sin ajustes: sus servidores, aunque el agente esté quitado del proyecto
+    for n, d in crudas.items():
+        sin_modelo(Path(carpeta_fichas) / n, d, vistos)
     for n, d in todas.items():
         proyectos[n]["sin_modelo"] = sin_modelo(Path(carpeta_fichas) / n, d, vistos)
-        proyectos[n]["modelos"] = {a["nombre"]: sorted(vistos[str(a.get("api"))]) for a in d["agente"]
+        proyectos[n]["modelos"] = {a["nombre"]: sorted(vistos[str(a.get("api"))])
+                                   for a in [*crudas.get(n, {}).get("agente", []), *d["agente"]]
                                    if a.get("herramienta") in HERRAMIENTAS and vistos.get(str(a.get("api")))}
     _escribir_json(carpeta(casa) / "catalogo.json",
                    {"hora": time.time(), "proyectos": proyectos, "mensaje": anterior.get("mensaje", ""),

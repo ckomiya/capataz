@@ -384,7 +384,7 @@ class ClienteOpenCode:
                               crudo, abortar=True)
 
 
-def cliente_desde_ficha(ruta_ficha, nombre: str | None = None, **extra):
+def cliente_desde_ficha(ruta_ficha, nombre: str | None = None, cualquiera: bool = False, **extra):
     """Arma el cliente con el agente opencode activo de la ficha. Devuelve (cliente, agente).
 
     Lee la clave del archivo que dice la ficha; en Linux exige que solo la pueda leer su dueño (T7).
@@ -400,8 +400,9 @@ def cliente_desde_ficha(ruta_ficha, nombre: str | None = None, **extra):
     chequeo = validar_ficha(ruta)
     if chequeo.errores:
         raise ErrorApi("la ficha tiene errores (corre `validar`): " + chequeo.errores[0])
-    datos = leer_toml(ruta, Resultado())
-    candidatos = [a for a in datos["agente"] if a["estado"] == "activo" and a["herramienta"] in (*HERRAMIENTAS, *([A_PEDIDO] if nombre else []))
+    # `cualquiera`: también apagado o quitado del proyecto; solo para preguntar qué modelos ofrece su servidor
+    datos = leer_toml(ruta, Resultado(), {"alias": {}, "fichas": {}} if cualquiera else None)
+    candidatos = [a for a in datos["agente"] if (cualquiera or a["estado"] == "activo") and a["herramienta"] in (*HERRAMIENTAS, *([A_PEDIDO] if nombre else []))
                   and (nombre is None or a["nombre"] == nombre)]
     if not candidatos:
         raise ErrorApi("no hay un agente opencode activo" + (f" llamado «{nombre}»" if nombre else "") + " en la ficha")
