@@ -1,7 +1,7 @@
 [Unit]
 Description=capataz: examina los modelos pedidos desde la web
-Wants=network-online.target opencode-worker.service opencode-revisor.service kilo-revisor.service
-After=network-online.target opencode-worker.service opencode-revisor.service kilo-revisor.service
+Wants=network-online.target opencode-worker.service opencode-revisor.service kilo-worker.service kilo-revisor.service
+After=network-online.target opencode-worker.service opencode-revisor.service kilo-worker.service kilo-revisor.service
 
 [Service]
 Type=oneshot

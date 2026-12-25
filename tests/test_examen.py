@@ -84,3 +84,18 @@ def test_la_pagina_muestra_casillas_resultados_y_marcha(tmp_path):
     assert f"name='m:{MODELO}'" in pagina() and "Worker: sin examen" in pagina()
     examen.pedir(tmp_path, [MODELO], ["worker"])
     assert "esperando" in pagina() and "disabled>Examinar" in pagina()
+
+
+def test_los_de_kilo_se_examinan_aunque_esten_apagados(tmp_path):
+    todas = web_config.fichas(PI)
+    kilo = "kilo/inventado/modelo:free"
+    agentes = {a["nombre"]: [kilo] for a in todas["ficha-monitor.toml"]["agente"] if a.get("herramienta") == "kilo"}
+    catalogo = {"hora": time.time(), "proyectos": {"ficha-monitor.toml": {"modelos": agentes}}}
+    elegidos = examen.candidatos(todas, catalogo)[kilo]
+    assert elegidos == {"worker": ("ficha-monitor.toml", "pi-kilo-worker"),
+                        "revisor": ("ficha-monitor.toml", "pi-kilo-revisor")}
+    assert examen.pedir(tmp_path, [kilo], ["worker"]) == ""
+    ordenes = []
+    salidas = {"prueba_worker.py": (0, "Terminó: terminada en 30 s.\n")}
+    assert "1 de 1" in examen.cumplir(tmp_path, PI, todas, catalogo, _correr(salidas, ordenes), HOY)
+    assert ordenes[0][-1] == "--cualquiera"

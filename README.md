@@ -381,11 +381,11 @@ La fusión se reconoce por el commit de «Merge pull request» de GitHub. Con «
 
 ## Modelos gratuitos y bolsas de cuota
 
-Desde esa sección, «Examinar» prueba los modelos marcados como worker y como revisor (con `scripts/prueba_worker.py` y `prueba_revisor.py`) y guarda el resultado con su fecha. Lo cumple el servicio `capataz-examen`, que instala `alta_config.sh`. No corre con un lote en marcha.
+Desde esa sección, «Examinar» prueba los modelos marcados como worker y como revisor (con `scripts/prueba_worker.py` y `prueba_revisor.py`) y guarda el resultado con su fecha. Lo cumple el servicio `capataz-examen`, que instala `alta_config.sh`. Los modelos de Kilo se listan y examinan aunque sus agentes estén apagados en la ficha (sus servidores quedan encendidos junto a los de OpenCode). No corre con un lote en marcha.
 
 La sección «Modelos» de la web muestra los modelos gratuitos que ofrecen hoy los servidores, agrupados por la cuota que comparten, con su privacidad y quién los usa. Las cuotas salen de `ejemplos/pi/bolsas.toml`; para actualizarlo, en Claude Code dentro de este repositorio: `/capataz-modelos` (abre un PR).
 
-Arriba de la lista, «Sugerencia» propone con reglas fijas (sin IA) un worker (el que aprobó más rápido), un respaldo de otra bolsa y hasta tres revisores con todos los casos bien, de otro modelo y de preferencia otra bolsa. No cambia la configuración. La sección avisa además si un worker y todos los revisores gastan la misma bolsa. Un modelo con cupo aparte se anota en `bolsas.toml` con `bolsa`.
+Arriba de la lista, «Sugerencia» muestra con reglas fijas (sin IA) lo mejor de cada bolsa (el worker que aprobó más rápido y los revisores con todos los casos bien) y qué usar: un worker, un respaldo de otra bolsa y hasta tres revisores de otro modelo, de preferencia de otra bolsa. No cambia la configuración. La sección avisa además si un worker y todos los revisores gastan la misma bolsa. Un modelo con cupo aparte se anota en `bolsas.toml` con `bolsa`.
 
 ## Planificar un lote con `/capataz-planificar`
 

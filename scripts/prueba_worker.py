@@ -37,6 +37,7 @@ def main(argv=None, casa: Path | None = None) -> int:
     p.add_argument("--agente", default="pi-opencode-worker-deepseek", help="de quién se usa el servidor y la carpeta")
     p.add_argument("--modelo", required=True)
     p.add_argument("--python")
+    p.add_argument("--cualquiera", action="store_true", help="usar el agente aunque esté apagado en la ficha")
     a = p.parse_args(argv)
     if ((casa or Path.home()) / "trabajo-pendiente.json").exists():
         print("ERROR  hay un lote pendiente en la Pi: espera a que termine (usa la misma carpeta de trabajo)")
@@ -44,7 +45,7 @@ def main(argv=None, casa: Path | None = None) -> int:
     reglas = leer_toml(a.ficha.parent / "reglas.toml", Resultado())
     usuario = reglas.get("worker", {}).get("usuario_pruebas") if a.python else None
     try:
-        cliente, agente = cliente_desde_ficha(a.ficha, a.agente)
+        cliente, agente = cliente_desde_ficha(a.ficha, a.agente, cualquiera=a.cualquiera)
         esperar_servidor(agente["api"])
     except ErrorApi as e:
         print(f"ERROR  {e}")

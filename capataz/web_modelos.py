@@ -106,24 +106,34 @@ def _nombre_bolsa(clave: str, bolsas: dict) -> str:
 
 def _sugerencia(modelos: list[str], hechos: dict, bolsas: dict) -> str:
     s = sugerencia.sugerir(modelos, hechos, bolsas)
+    corto = lambda m: escape(_modelo_corto(m))
 
-    def linea(titulo: str, m: str, extra: str) -> str:
-        privacidad = (_texto(bolsas["modelos"].get(m, {}).get("privacidad"))
-                      or _texto(bolsas["bolsas"].get(ajustes.proveedor(m), {}).get("privacidad")))
-        return (f"<div class=miembro><div class=datos><b>{titulo}: {escape(_modelo_corto(m))}</b>"
-                f"<div class=suave>{escape(extra)} · Bolsa {escape(_nombre_bolsa(sugerencia.bolsa_de(m, bolsas), bolsas))}"
-                f"</div><div class=suave>Privacidad: {escape(privacidad or SIN_DATOS)}</div></div></div>")
+    def privacidad(m: str) -> str:
+        texto = (_texto(bolsas["modelos"].get(m, {}).get("privacidad"))
+                 or _texto(bolsas["bolsas"].get(ajustes.proveedor(m), {}).get("privacidad")))
+        return f"<div class=suave>Privacidad de {corto(m)}: {escape(texto or SIN_DATOS)}</div>"
 
-    res = ["<div class=entrada><div class=cabeza><b>Sugerencia</b></div>"]
+    res = ["<div class=entrada><div class=cabeza><b>Sugerencia: lo mejor de cada bolsa</b></div>"]
+    for clave, mejor in sugerencia.por_bolsa(modelos, hechos, bolsas).items():
+        suyos = [m for m in modelos if sugerencia.bolsa_de(m, bolsas) == clave]
+        titulo, _ = _datos_bolsa(clave, suyos, bolsas)
+        w, jueces = mejor["worker"], mejor["revisores"]
+        lineas = [f"<b>{escape(titulo)}</b>",
+                  f"<div>Worker: {corto(w)} (aprobó en {sugerencia.segundos_worker(hechos, w)} s)</div>" if w
+                  else "<div class=suave>Worker: ninguno ha aprobado todavía.</div>",
+                  "<div>Revisor: " + ", ".join(f"{corto(m)} ({escape(hechos[m]['revisor']['texto'])})" for m in jueces)
+                  + "</div>" if jueces else "<div class=suave>Revisor: ninguno con todos los casos bien todavía.</div>"]
+        lineas += [privacidad(m) for m in dict.fromkeys(([w] if w else []) + jueces)]
+        res.append(f"<div class=miembro><div class=datos>{''.join(lineas)}</div></div>")
     if s["worker"]:
-        res.append(linea("Worker", s["worker"], f"Aprobó en {sugerencia.segundos_worker(hechos, s['worker'])} s"))
-        res.append(linea("Respaldo", s["respaldo"], f"Aprobó en {sugerencia.segundos_worker(hechos, s['respaldo'])} s")
-                   if s["respaldo"] else "<p class=suave>Respaldo: ningún otro aprobado en otra bolsa.</p>")
-    else:
-        res.append("<p class=suave>Worker: ninguno ha aprobado el examen todavía.</p>")
-    res += [linea("Revisor", m, f"Aprobó {hechos[m]['revisor']['texto']}") for m in s["revisores"]]
-    if not s["revisores"]:
-        res.append("<p class=suave>Revisores: ninguno con todos los casos bien todavía.</p>")
+        uso = [f"worker <b>{corto(s['worker'])}</b>"]
+        if s["respaldo"]:
+            uso.append(f"respaldo <b>{corto(s['respaldo'])}</b>")
+        if s["revisores"]:
+            uso.append("revisores <b>" + ", ".join(corto(m) for m in s["revisores"]) + "</b>")
+        res.append(f"<p>Para usar: {'; '.join(uso)}.</p>")
+        if not s["respaldo"]:
+            res.append("<p class=suave>Sin respaldo: ningún otro aprobado en otra bolsa.</p>")
     comun = sugerencia.misma_bolsa(s["worker"], s["revisores"], bolsas)
     if comun:
         res.append(_aviso(f"El worker y los revisores sugeridos gastan la misma bolsa ({_nombre_bolsa(comun, bolsas)}). "
