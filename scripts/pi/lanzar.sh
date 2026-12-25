@@ -3,20 +3,44 @@
 # Con un identificador (paso 6g) toma lotes/<id> de la rama principal en GitHub; sin él, el lote de ejemplo L-L2.
 # El proyecto (repositorio, rama, copia y llave) sale de la ficha. Para otro proyecto:  FICHA=ejemplos/pi/ficha-X.toml sh ...
 # Con SUBIR=1 sube la rama del lote y la pizarra. Mismos modelos y opciones que lote_l2.sh.
+# WORKER=NOMBRE lanza con ese worker (ver `python3 -m capataz equipos`): la máquina y los agentes salen de él.
 # DEV=laptop lanza el lote para la laptop (antes, una vez: sudo sh scripts/pi/alta_dev.sh laptop). Sin DEV es la Pi.
 # Cada dev lleva un lote a la vez; el revisor y Telegram se turnan.
 set -eu
 PIZARRA="${1:?uso: sh lanzar.sh CARPETA_PIZARRA [L-001]}"
 ID="${2:-}"
+WORKER="${WORKER:-}"
+RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
+PREDETERMINADA="ejemplos/pi/ficha.toml"
+FICHA="${FICHA:-$PREDETERMINADA}"   # relativa a la carpeta del capataz, que es donde corre el servicio
+[ -f "$RAIZ/$FICHA" ] || { echo "no existe la ficha $RAIZ/$FICHA"; exit 1; }
+AJUSTES_WORKER=""
+if [ -n "$WORKER" ]; then
+    AJUSTES_WORKER="$HOME/.config/capataz/ajustes-lotes/worker-$$.json"
+    elegido="$(WORKER="$WORKER" python3 - "$RAIZ" "$FICHA" "$AJUSTES_WORKER" <<'PY'
+import os, sys
+from pathlib import Path
+raiz, ficha, destino = sys.argv[1:]
+sys.path.insert(0, raiz)
+from capataz import ajustes, equipos, web_config
+try:
+    carpeta = Path(raiz, ficha).parent
+    usada, maquina, lote = equipos.para_lote(web_config.fichas(carpeta), ajustes.leer(), Path(ficha).name,
+                                             os.environ["WORKER"])
+except (OSError, ValueError, KeyError) as e:
+    sys.exit(f"no se puede lanzar con ese worker: {e}")
+ajustes.guardar(lote, destino)
+print(Path(ficha).parent / usada, maquina)
+PY
+)" || exit 1
+    FICHA="${elegido% *}"
+    DEV="${elegido##* }"
+fi
 DEV="${DEV:-pi}"   # la máquina que hace de dev: sus agentes worker son los de este lote
 case "$DEV" in *[!a-z0-9]*) echo "DEV no válido: $DEV"; exit 1 ;; esac
 if [ "$DEV" = pi ]; then PENDIENTE="$HOME/trabajo-pendiente.json"
 else PENDIENTE="$HOME/trabajo-pendiente-$DEV.json"; fi
 [ ! -e "$PENDIENTE" ] || { echo "ya hay un lote pendiente ($PENDIENTE): no se toca"; exit 1; }
-RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
-PREDETERMINADA="ejemplos/pi/ficha.toml"
-FICHA="${FICHA:-$PREDETERMINADA}"   # relativa a la carpeta del capataz, que es donde corre el servicio
-[ -f "$RAIZ/$FICHA" ] || { echo "no existe la ficha $RAIZ/$FICHA"; exit 1; }
 
 campo() {   # imprime un campo de [proyecto]; las rutas con ~ salen completas
     python3 - "$RAIZ/$FICHA" "$1" <<'PY'
@@ -47,13 +71,16 @@ for ruta in glob.glob(os.path.join(glob.escape(casa), "trabajo-pendiente*.json")
 PY
 
 # Copia de los ajustes de la web para este lote: lo que se cambie después vale desde el siguiente.
-AJUSTES="$(python3 - "$RAIZ" "$PIZARRA" <<'PY'
+AJUSTES="$(AJUSTES_WORKER="$AJUSTES_WORKER" python3 - "$RAIZ" "$PIZARRA" <<'PY'
 import hashlib, os, sys
 sys.path.insert(0, sys.argv[1])
 from capataz import ajustes
 nombre = hashlib.sha256(os.path.abspath(sys.argv[2]).encode()).hexdigest()[:12]
 destino = os.path.expanduser(f"~/.config/capataz/ajustes-lotes/{nombre}.json")
-ajustes.guardar(ajustes.leer(), destino)
+origen = os.environ.get("AJUSTES_WORKER")
+ajustes.guardar(ajustes.leer(origen or None), destino)
+if origen:
+    os.unlink(origen)
 print(destino)
 PY
 )"
@@ -80,7 +107,7 @@ else
     DESDE="origin/base/L2"
 fi
 DEV="$DEV" LOTE="$LOTE" RUTA_FICHA="$RAIZ/$FICHA" DESDE="$DESDE" SUBIR="${SUBIR:-}" PIZARRA="$PIZARRA" FICHA="$FICHA" REPO="$REPO" REMOTO="$REMOTO" LLAVE="$LLAVE" \
-    RAIZ="$RAIZ" python3 - "$PENDIENTE" <<'PY'
+    WORKER="$WORKER" RAIZ="$RAIZ" python3 - "$PENDIENTE" <<'PY'
 import json, os, sys
 from pathlib import Path
 sys.path.insert(0, os.environ["RAIZ"])
@@ -104,7 +131,7 @@ agentes = ficha["agente"]
 for rol in ("worker", "revisor"):
     activos = [a for a in agentes if a.get("estado") == "activo" and a.get("herramienta") in ("opencode", "kilo", "claude")
                and rol in a.get("roles", [])]
-    if rol == "worker":
+    if rol == "worker" and not e.get("WORKER"):   # con worker elegido, su orden ya viene puesto
         activos.sort(key=lambda a: a.get("maquina") != e["DEV"])   # estable: dentro de cada grupo, el orden de la ficha
     nombres = [a["nombre"] for a in activos]
     if not any(rol == "revisor" or (a.get("maquina") == e["DEV"] and not a.get("a_pedido")) for a in activos):

@@ -100,6 +100,8 @@ def aplicar(datos: dict, nombre_ficha: str, ajustes: dict) -> dict:
             a["alias"] = alias
         if suyos.get(a.get("nombre")):
             a["alias"] = suyos[a["nombre"]]
+        if (propios.get("nombres") or {}).get(a.get("nombre")):   # lanzado con un worker: manda su nombre
+            a["alias"] = propios["nombres"][a["nombre"]]
         elegido = elegidos.get(a.get("nombre"))
         if elegido and elegido != a.get("modelo"):
             if not isinstance(elegido, str) or not MODELO_VALIDO.fullmatch(elegido):

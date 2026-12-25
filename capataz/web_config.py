@@ -662,10 +662,14 @@ def pagina_lotes(todas: dict[str, dict], nombre: str, catalogo: dict, esperando:
             ocultos = (f"<input type=hidden name=ficha value='{escape(nombre)}'>"
                        f"<input type=hidden name=lote value='{ident}'>")
             if estado == "pendiente" and not lote["bloqueo"]:
-                opciones = "".join(f"<option value='{escape(m)}'{' selected' if m == datos.get('principal') else ''}>"
-                                   f"{escape(nombre_maquina(m))}</option>" for m in datos["maquinas"])
+                workers = datos.get("workers") or []
+                libre = next((w["nombre"] for w in workers if w["maquina"] not in datos.get("ocupadas", {})), "")
+                opciones = "".join(
+                    f"<option value='{escape(w['nombre'])}'{' selected' if w['nombre'] == libre else ''}>"
+                    f"{escape(w['nombre'])}{' · ocupado' if w['maquina'] in datos.get('ocupadas', {}) else ''}</option>"
+                    for w in workers)
                 partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=ejecutar>"
-                              f"<select name=dev aria-label='Máquina para {ident}'>{opciones}</select> "
+                              f"<select name=worker aria-label='Worker para {ident}'>{opciones}</select> "
                               "<button class=primario>Ejecutar</button></form>")
             elif estado in ("sin fusionar", "detenido"):
                 partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=descartar>"
@@ -678,17 +682,18 @@ def pagina_confirmar(todas: dict[str, dict], catalogo: dict, pedido: dict, token
     nombre, accion = pedido.get("ficha", ""), pedido.get("accion", "")
     datos = _lotes_de(catalogo, nombre) if nombre in todas else None
     lote = next((x for x in (datos or {}).get("lotes", []) if x["id"] == pedido.get("lote")), None)
-    dev = pedido.get("dev", "")
-    if lote is None or accion not in NOMBRES_ACCION or (accion == "ejecutar" and dev not in datos["maquinas"]):
+    worker = pedido.get("worker", "")
+    nombres = [w["nombre"] for w in (datos or {}).get("workers") or []]
+    if lote is None or accion not in NOMBRES_ACCION or (accion == "ejecutar" and worker not in nombres):
         return pagina_lotes(todas, nombre, catalogo, False, token, "Ese lote ya no se puede elegir.", tema)
     detalle = [f"<h2>{NOMBRES_ACCION[accion]}: {escape(lote['id'])}</h2>",
                f"<p>Proyecto <b>{escape(datos['proyecto'])}</b></p>"]
     if accion == "ejecutar":
-        detalle.append(f"<p>Máquina <b>{escape(nombre_maquina(dev))}</b></p>")
+        detalle.append(f"<p>Worker <b>{escape(worker)}</b></p>")
     else:
         detalle.append("<p>Sus archivos dejan de retener a otros lotes. La rama no se borra.</p>")
     ocultos = "".join(f"<input type=hidden name={k} value='{escape(v)}'>" for k, v in
-                      (("token", token), ("ficha", nombre), ("lote", lote["id"]), ("accion", accion), ("dev", dev)))
+                      (("token", token), ("ficha", nombre), ("lote", lote["id"]), ("accion", accion), ("worker", worker)))
     return _documento(
         _menu(todas, nombre, "/lotes") + "".join(detalle) + _tareas(lote)
         + f"<form method=post action=/lanzar>{ocultos}<p class=acciones><button class=primario>Confirmar</button> "
@@ -836,7 +841,7 @@ class _Peticion(BaseHTTPRequestHandler):
             if (accion not in NOMBRES_ACCION or nombre not in fichas(self.server.fichas)
                     or not lanzador.RE_LOTE.fullmatch(lote)):
                 return self._enviar(400, b"Solicitud no valida")
-            lanzador.pedir(self.server.casa, accion, nombre, lote, formulario.get("dev", ""))
+            lanzador.pedir(self.server.casa, accion, nombre, lote, formulario.get("worker", ""))
         except (OSError, ValueError) as e:
             return self._enviar(500, _documento(_aviso(f"No se pudo enviar: {e}"), self._tema()))
         self._enviar(303, cabeceras={"Location": f"/lotes?ficha={quote(nombre)}"})

@@ -133,9 +133,9 @@ class Falso:
         return subprocess.CompletedProcess(orden, self.codigo, b"", b"motivo inventado")
 
 
-def cumplir(mundo, correr, accion="ejecutar", lote="L-001", dev="pi", ficha="ficha.toml", hace=0):
+def cumplir(mundo, correr, accion="ejecutar", lote="L-001", worker="MORBIUS", ficha="ficha.toml", hace=0):
     fichas, casa, _ = mundo
-    lanzador.pedir(casa, accion, ficha, lote, dev)
+    lanzador.pedir(casa, accion, ficha, lote, worker)
     ruta = lanzador.solicitudes(casa)[-1]
     if hace:
         datos = json.loads(ruta.read_text(encoding="utf-8"))
@@ -156,12 +156,12 @@ def test_ejecutar_llama_a_lanzar_con_lo_elegido(mundo, sin_red):
     assert "L-001 lanzado" in cumplir(mundo, correr)
     orden, opciones = correr.llamadas[0]
     assert orden[1].endswith("lanzar.sh") and orden[2].endswith("copia-inventada-L-001") and orden[3] == "L-001"
-    assert opciones["env"]["SUBIR"] == "1" and opciones["env"]["DEV"] == "pi"
+    assert opciones["env"]["SUBIR"] == "1" and opciones["env"]["WORKER"] == "MORBIUS"
     assert opciones["env"]["FICHA"].endswith("ficha.toml")
 
 
 @pytest.mark.parametrize("cambios", [{"lote": "L-003"}, {"lote": "L-999"}, {"lote": "L-1; rm -rf x"},
-                                     {"dev": "otra"}, {"ficha": "../x.toml"}, {"accion": "borrar"}, {"hace": 3600}])
+                                     {"worker": "OTRO"}, {"ficha": "../x.toml"}, {"accion": "borrar"}, {"hace": 3600}])
 def test_lo_que_no_se_debe_lanzar_no_se_lanza(mundo, sin_red, cambios):
     correr = Falso()
     cumplir(mundo, correr, **cambios)
@@ -208,15 +208,15 @@ def test_la_web_muestra_confirma_y_solo_deja_la_solicitud(mundo, sin_red):
         abrir("/entrar", {"clave": "clave-inventada"})
         pagina = abrir("/lotes?ficha=ficha.toml")
         assert "L-001" in pagina and "Ejecutar" in pagina and "&lt;b&gt;título" in pagina and "<b>título" not in pagina
-        confirmar = abrir("/confirmar?ficha=ficha.toml&lote=L-001&dev=pi&accion=ejecutar")
-        assert "Confirmar" in confirmar and "Raspberry PI 5" in confirmar
+        confirmar = abrir("/confirmar?ficha=ficha.toml&lote=L-001&worker=MORBIUS&accion=ejecutar")
+        assert "Confirmar" in confirmar and "Worker <b>MORBIUS</b>" in confirmar
         assert lanzador.solicitudes(casa) == []
         token = confirmar.split("name=token value='")[1].split("'")[0]
         with pytest.raises(urllib.error.HTTPError):
             abrir("/lanzar", {"token": "otro", "ficha": "ficha.toml", "lote": "L-001", "accion": "ejecutar"})
         assert lanzador.solicitudes(casa) == []
         enviada = abrir("/lanzar", {"token": token, "ficha": "ficha.toml", "lote": "L-001", "accion": "ejecutar",
-                                    "dev": "pi"})
+                                    "worker": "MORBIUS"})
         assert "esperando" in enviada and len(lanzador.solicitudes(casa)) == 1
     finally:
         servidor.shutdown()
@@ -235,8 +235,10 @@ def test_la_laptop_sale_de_otra_ficha_del_mismo_repositorio(mundo, sin_red):
     (fichas / "ficha-prueba-laptop.toml").write_text(texto, encoding="utf-8")
     assert list(lanzador.fichas_por_maquina(lanzador._fichas(fichas), "ficha.toml")) == ["pi", "laptop"]
     correr = Falso()
-    assert "Laptop valtian" in cumplir(mundo, correr, dev="laptop")
-    assert correr.llamadas[0][1]["env"]["FICHA"].endswith("ficha-prueba-laptop.toml")
+    assert [(w["nombre"], w["maquina"]) for w in lanzador._workers(fichas, "ficha.toml")] == \
+        [("MORBIUS", "pi"), ("CÓNDOR", "laptop")]
+    assert "lanzado con CÓNDOR" in cumplir(mundo, correr, worker="CÓNDOR")
+    assert correr.llamadas[0][1]["env"]["WORKER"] == "CÓNDOR"
 
 
 def test_la_web_espera_hasta_que_el_catalogo_refleja_la_solicitud(mundo, sin_red, monkeypatch):

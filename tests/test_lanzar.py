@@ -203,3 +203,27 @@ def test_el_lote_lleva_una_copia_de_los_ajustes(tmp_path):
     copia = Path(valor(args, "--ajustes"))
     guardados.write_text("{}", encoding="utf-8")
     assert "apagado" in copia.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("ficha", ["ficha.toml", "ficha-tokenscope.toml", "ficha-monitor.toml"])
+def test_con_worker_el_lote_sale_con_sus_agentes_y_su_nombre(tmp_path, ficha):
+    from capataz import ajustes, equipos, web_config
+    casa, _, _, entorno = preparar(tmp_path, ficha)
+    worker = equipos.workers_de(web_config.fichas(PI), {"alias": {}, "fichas": {}}, ficha)[0]
+    r = lanzar(casa, str(casa / "pizarra"), "L-001", FICHA=f"ejemplos/pi/{ficha}", WORKER=worker["nombre"], **entorno)
+    assert r.returncode == 0, r.stderr + r.stdout
+    args = json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
+    nombres = [args[i + 1] for i, x in enumerate(args) if x == "--agente-worker"]
+    assert len(nombres) == len(worker["miembros"])
+    copia = ajustes.leer(Path(valor(args, "--ajustes")))
+    datos = leer_toml(PI / ficha, Resultado(), copia)
+    assert {a["alias"] for a in datos["agente"] if a["nombre"] in nombres} == {worker["nombre"]}
+    assert validar_ficha(PI / ficha, copia).errores == []
+    assert not list((casa / ".config" / "capataz" / "ajustes-lotes").glob("worker-*"))
+
+
+def test_con_un_worker_que_no_existe_no_queda_nada_pendiente(tmp_path):
+    casa, _, _, entorno = preparar(tmp_path, "ficha.toml")
+    r = lanzar(casa, str(casa / "pizarra"), "L-001", WORKER="NADIE", **entorno)
+    assert r.returncode != 0 and "NADIE" in r.stderr + r.stdout
+    assert not (casa / "trabajo-pendiente.json").exists()
