@@ -40,7 +40,9 @@ def leer(archivo: Path | None = None) -> dict:
         return {"alias": {}, "fichas": {}}
     if not isinstance(datos, dict) or not all(isinstance(datos.get(k, {}), dict) for k in ("alias", "fichas")):
         raise ValueError("el archivo de ajustes no tiene el formato esperado")
-    return {"alias": datos.get("alias", {}), "fichas": datos.get("fichas", {})}
+    return {"alias": datos.get("alias", {}), "fichas": datos.get("fichas", {}),
+            # maestro: agentes creados en la web; quitados: los de las fichas que Chris sacó del maestro
+            **{k: datos[k] for k in ("maestro", "quitados") if isinstance(datos.get(k), list) and datos[k]}}
 
 
 def guardar(datos: dict, archivo: Path | None = None) -> None:
@@ -87,14 +89,16 @@ def aplicar(datos: dict, nombre_ficha: str, ajustes: dict) -> dict:
     modelos = [dict(m) for m in datos.get("modelo", []) if isinstance(m, dict)]
     proveedores: set = set()
     agentes = []
-    suyos = {n.get("nombre"): n["alias"] for n in propios.get("nuevos") or []
-             if isinstance(n, dict) and n.get("alias")}   # nombre propio de un añadido: manda sobre el de su grupo
+    maestro = {m.get("id"): m.get("nombre") for m in ajustes.get("maestro") or [] if isinstance(m, dict)}
+    suyos = {n.get("nombre"): maestro.get(n.get("maestro")) or n.get("alias") for n in propios.get("nuevos") or []
+             if isinstance(n, dict)}   # el nombre del agente del maestro manda sobre el de su grupo
+    fuera = set(propios.get("quitados") or [])
     for original in [*lista, *_anadidos(lista, propios)]:
         a = dict(original)
         alias = ajustes["alias"].get(combinacion(a))
         if alias:
             a["alias"] = alias
-        if a.get("nombre") in suyos:
+        if suyos.get(a.get("nombre")):
             a["alias"] = suyos[a["nombre"]]
         elegido = elegidos.get(a.get("nombre"))
         if elegido and elegido != a.get("modelo"):
@@ -117,7 +121,8 @@ def aplicar(datos: dict, nombre_ficha: str, ajustes: dict) -> dict:
             a.pop("a_pedido", None)
             if uso == "a_pedido":
                 a["a_pedido"] = True
-        agentes.append(a)
+        if a.get("nombre") not in fuera:
+            agentes.append(a)
     if orden:  # los «a pedido» quedan al final: nunca son el primero de la fila
         puesto = {n: i for i, n in enumerate(orden)}
         agentes.sort(key=lambda a: (a.get("a_pedido") is True, puesto.get(a.get("nombre"), len(puesto))))

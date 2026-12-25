@@ -91,23 +91,97 @@ def comprobar(carpeta: Path, nuevos: dict) -> str:
     return ""
 
 
+MAX_MAESTRO = 10
+
+
+def _programas(todas: dict[str, dict]) -> list[str]:
+    """Las combinaciones máquina|rol|programa que de verdad se pueden añadir: alguna ficha trae su servidor."""
+    return sorted({ajustes.combinacion(a) for d in todas.values() for a in d["agente"]
+                   if a.get("herramienta") in ("opencode", "kilo")})
+
+
+def _maestro_de(agente: dict, anadidos: list[dict]) -> str:
+    """De qué agente del maestro es uno de un proyecto."""
+    propio = next((n.get("maestro") for n in anadidos if n["nombre"] == agente["nombre"]), None)
+    return propio or ajustes.combinacion(agente)
+
+
+def maestro(todas: dict[str, dict], actuales: dict) -> dict[str, dict]:
+    """{id: {combinacion, nombre, proyectos, usan}}: los agentes que existen. Los de las fichas tienen como id su
+    combinación máquina|rol|programa; los creados en la web, el suyo."""
+    res: dict = {}
+    for clave, agentes in _combinaciones(todas).items():
+        res[clave] = {"combinacion": clave, "nombre": actuales["alias"].get(clave) or agentes[0].get("alias") or "",
+                      "proyectos": sorted({str(a["proyecto"]) for a in agentes}), "usan": set()}
+    for m in actuales.get("maestro") or []:
+        res[m["id"]] = {"combinacion": m["combinacion"], "nombre": m["nombre"], "proyectos": [], "usan": set()}
+    for nombre, datos in todas.items():
+        anadidos = _nuevos_de(actuales, nombre)
+        for a in ajustes.aplicar(datos, nombre, actuales)["agente"]:
+            entrada = res.get(_maestro_de(a, anadidos))
+            if entrada is not None:
+                entrada["usan"].add(str(datos["proyecto"].get("nombre")))
+    for clave in actuales.get("quitados") or []:
+        if clave in res and not res[clave]["usan"]:
+            del res[clave]
+    return res
+
+
 def cambiar_nombres(actuales: dict, todas: dict[str, dict], formulario: dict[str, str]) -> dict:
-    """Los ajustes que resultan de la página de nombres. ValueError si trae algo que no vale."""
-    nuevos = {"alias": dict(actuales["alias"]), "fichas": dict(actuales["fichas"])}
-    combinaciones = _combinaciones(todas)
+    """Los ajustes que resultan de la página Agentes (nombres, crear y quitar). ValueError si algo no vale."""
+    nuevos = {**actuales, "alias": dict(actuales["alias"]), "fichas": dict(actuales["fichas"])}
+    lista = maestro(todas, actuales)
+    propios = [dict(m) for m in actuales.get("maestro") or []]
+    quitados = list(actuales.get("quitados") or [])
+
+    def valido(valor: str) -> str:
+        if not ajustes.ALIAS_VALIDO.fullmatch(valor):
+            raise ValueError(f"nombre no válido: «{valor}» (hasta 20 letras, números, espacios o guiones)")
+        return valor
+
     for campo, valor in formulario.items():
         if not campo.startswith("alias:"):
             continue
         clave, valor = campo.removeprefix("alias:"), valor.strip()
-        if clave not in combinaciones:
+        if clave not in lista:
             raise ValueError("ese agente no existe")
-        if valor and not ajustes.ALIAS_VALIDO.fullmatch(valor):
-            raise ValueError(f"nombre no válido: «{valor}» (hasta 20 letras, números, espacios o guiones)")
-        previo = actuales["alias"].get(clave) or combinaciones[clave][0].get("alias") or ""
-        if not valor:
+        creado = next((m for m in propios if m["id"] == clave), None)
+        if creado is not None:
+            creado["nombre"] = valido(valor) if valor else creado["nombre"]
+        elif not valor:
             nuevos["alias"].pop(clave, None)
-        elif valor != previo:
+        elif valido(valor) != lista[clave]["nombre"]:
             nuevos["alias"][clave] = valor
+    if "quitar" in formulario:
+        clave = formulario["quitar"]
+        if clave not in lista:
+            raise ValueError("ese agente no existe")
+        if lista[clave]["usan"]:
+            raise ValueError("no se puede quitar: lo usa " + ", ".join(sorted(lista[clave]["usan"])))
+        if any(m["id"] == clave for m in propios):
+            propios = [m for m in propios if m["id"] != clave]
+        else:
+            quitados.append(clave)
+            nuevos["alias"].pop(clave, None)
+    if "crear" in formulario:
+        nombre, donde = formulario.get("nuevo_nombre", "").strip(), formulario.get("nuevo_programa", "")
+        if not nombre:
+            raise ValueError("ponle un nombre al agente nuevo")
+        if donde not in _programas(todas):
+            raise ValueError("elige una máquina, programa y rol de la lista")
+        if len(propios) >= MAX_MAESTRO:
+            raise ValueError(f"ya hay {MAX_MAESTRO} agentes creados: quita alguno")
+        if any(m["nombre"].lower() == nombre.lower() and m["combinacion"] == donde for m in lista.values()):
+            raise ValueError("ya existe un agente igual con ese nombre")
+        n = 1
+        while any(m["id"] == f"m{n}" for m in propios):
+            n += 1
+        propios.append({"id": f"m{n}", "nombre": valido(nombre), "combinacion": donde})
+    for clave, valor in (("maestro", propios), ("quitados", quitados)):
+        if valor:
+            nuevos[clave] = valor
+        else:
+            nuevos.pop(clave, None)
     return nuevos
 
 
@@ -116,12 +190,6 @@ MAX_ANADIDOS = 6
 
 def _nuevos_de(ajustes_: dict, nombre: str) -> list[dict]:
     return list((ajustes_["fichas"].get(nombre) or {}).get("nuevos") or [])
-
-
-def _base_para_copiar(fila: list[dict], de_la_ficha: set[str]) -> dict | None:
-    """El agente de la ficha, con OpenCode, cuyo servidor usará el añadido: mejor uno activo."""
-    sirven = [a for a in fila if a["nombre"] in de_la_ficha and a.get("herramienta") == "opencode"]
-    return min(sirven, key=lambda a: ("activo", "a_pedido", "apagado").index(_uso(a)), default=None)
 
 
 def opciones_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str,
@@ -147,7 +215,7 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str], 
     nombre = formulario.get("ficha", "")
     if nombre not in todas:
         raise ValueError("esa ficha no existe")
-    nuevos = {"alias": dict(actuales["alias"]), "fichas": dict(actuales["fichas"])}
+    nuevos = {**actuales, "alias": dict(actuales["alias"]), "fichas": dict(actuales["fichas"])}
     if "restablecer" in formulario:
         nuevos["fichas"].pop(nombre, None)
         return nuevos
@@ -189,48 +257,58 @@ def cambiar(actuales: dict, todas: dict[str, dict], formulario: dict[str, str], 
             x, y = orden.index(nombres[i]), orden.index(nombres[j])
             orden[x], orden[y] = orden[y], orden[x]
     cambio_orden = orden != [a["nombre"] for a in vista] or (actuales["fichas"].get(nombre) or {}).get("orden")
+    quitados = list((actuales["fichas"].get(nombre) or {}).get("quitados") or [])
     if "agregar" in formulario:
-        base = formulario["agregar"]
-        de_la_ficha = {a["nombre"] for a in todas[nombre]["agente"]}
-        rol, _, base = base.partition(":")
-        agente = next((a for a in vista if a["nombre"] == base and base in de_la_ficha and rol in a.get("roles", [])), None)
-        if agente is None or rol not in NOMBRES_ROL or agente.get("herramienta") != "opencode":
+        rol = formulario["agregar"]
+        if rol not in NOMBRES_ROL:
             raise ValueError("no se puede añadir un agente ahí")
-        if len(anadidos) >= MAX_ANADIDOS:
-            raise ValueError(f"ya hay {MAX_ANADIDOS} agentes añadidos: quita alguno")
-        modelo = formulario.get(f"nuevo_modelo:{rol}:{base}", "")
-        opciones = opciones_de_modelo(todas[nombre], {**agente, "roles": [rol]}, catalogo or {}, nombre)
+        ident, _, modelo = formulario.get(f"nuevo_agente:{rol}", "").partition("#")
+        grupos, _sin = opciones_para_anadir(todas, actuales, nombre, rol, catalogo or {})
+        opciones = next((o for i, _t, o in grupos if i == ident), {})
         if modelo not in opciones:
-            raise ValueError("elige un modelo de la lista")
-        if opciones[modelo] and "confirmo" not in formulario:
-            raise ValueError(f"{modelo} es {opciones[modelo]}: marca la casilla de confirmación y pulsa otra vez")
-        if any(a.get("modelo") == modelo and a.get("maquina") == agente.get("maquina") and rol in a.get("roles", [])
-               for a in vista):
-            raise ValueError("ya hay un agente con ese modelo ahí")
-        uso = formulario.get(f"nuevo_uso:{rol}:{base}", "activo")
+            raise ValueError("elige un agente y modelo de la lista")
+        uso = formulario.get(f"nuevo_uso:{rol}", "activo")
         if uso not in (("activo", "a_pedido") if rol == "worker" else ("activo",)):
             raise ValueError("uso no válido")
-        ocupados, n = {a["nombre"] for a in vista} | de_la_ficha, 1
-        while (nuevo := f"{agente.get('maquina')}-{rol}-extra{n}") in ocupados:
-            n += 1
-        alias = formulario.get(f"nuevo_nombre:{rol}:{base}", "").strip()
-        if alias and not ajustes.ALIAS_VALIDO.fullmatch(alias):
-            raise ValueError(f"nombre no válido: «{alias}» (hasta 20 letras, números, espacios o guiones)")
-        anadidos.append({"nombre": nuevo, "base": base, "rol": rol, **({"alias": alias} if alias else {})})
-        elegidos[nuevo], usos[nuevo] = modelo, uso
+        entrada = maestro(todas, actuales)[ident]
+        antes = next((a for a in todas[nombre]["agente"] if a["nombre"] in quitados and a.get("modelo") == modelo
+                      and ajustes.combinacion(a) == ident), None)
+        if antes is not None:   # volver a ponerlo tal como estaba en la ficha
+            quitados.remove(antes["nombre"])
+            usos[antes["nombre"]] = uso
+        else:
+            if opciones[modelo] and "confirmo" not in formulario:
+                raise ValueError(f"{modelo} es {opciones[modelo]}: marca la casilla de confirmación y pulsa otra vez")
+            if len(anadidos) >= MAX_ANADIDOS:
+                raise ValueError(f"ya hay {MAX_ANADIDOS} agentes añadidos: quita alguno")
+            base = _base_de(todas[nombre], entrada["combinacion"])
+            ocupados, n = {a["nombre"] for a in vista} | {a["nombre"] for a in todas[nombre]["agente"]}, 1
+            while (nuevo := f"{base.get('maquina')}-{rol}-extra{n}") in ocupados:
+                n += 1
+            anadidos.append({"nombre": nuevo, "base": base["nombre"], "rol": rol,
+                             **({"maestro": ident} if ident != entrada["combinacion"] else {})})
+            usos[nuevo] = uso
+            if modelo != base.get("modelo"):
+                elegidos[nuevo] = modelo
+            else:
+                elegidos.pop(nuevo, None)
     if "quitar" in formulario:
-        fuera = formulario["quitar"]
-        if fuera not in bases:
-            raise ValueError("solo se pueden quitar los agentes añadidos aquí")
-        anadidos = [n for n in anadidos if n["nombre"] != fuera]
-        usos.pop(fuera, None)
-        elegidos.pop(fuera, None)
-        orden = [n for n in orden if n != fuera]
+        sale = formulario["quitar"]
+        if sale not in {a["nombre"] for a in vista}:
+            raise ValueError("ese agente no está en el proyecto")
+        if sale in bases:
+            anadidos = [n for n in anadidos if n["nombre"] != sale]
+        else:
+            quitados.append(sale)
+        usos.pop(sale, None)
+        elegidos.pop(sale, None)
+        orden = [n for n in orden if n != sale]
         cambio_orden = (actuales["fichas"].get(nombre) or {}).get("orden")
         if cambio_orden:
             cambio_orden = orden
     propios = {**({"uso": usos} if usos else {}), **({"orden": orden} if cambio_orden else {}),
-               **({"modelo": elegidos} if elegidos else {}), **({"nuevos": anadidos} if anadidos else {})}
+               **({"modelo": elegidos} if elegidos else {}), **({"nuevos": anadidos} if anadidos else {}),
+               **({"quitados": quitados} if quitados else {})}
     if propios:
         nuevos["fichas"][nombre] = propios
     else:
@@ -282,7 +360,10 @@ nav a[aria-current]{background:var(--azul);border-color:var(--azul);color:var(--
 .agente,.nombre,.entrada,.lote{background:var(--caja);border:1px solid var(--borde);border-radius:.8rem;padding:.7rem;margin:.5rem 0}
 .agente{display:grid;grid-template-columns:auto 1fr auto;gap:.8rem;align-items:center}
 .agente.principal{border-color:var(--azul);background:var(--azul-suave)}.agente.principal-revisor{border-color:var(--verde);background:var(--verde-suave)}
-.agente.apagado>div:nth-child(2){opacity:.55}.datos{min-width:0;overflow-wrap:anywhere}
+.agente.uso-activo,.agente.uso-a_pedido{border-left-width:.4rem}.uso-activo{border-left-color:var(--azul)}.uso-activo.rev{border-left-color:var(--verde)}
+.uso-activo .marca:first-of-type{border-color:var(--azul);color:var(--azul)}.uso-activo.rev .marca:first-of-type{border-color:var(--verde);color:var(--verde)}
+.agente.uso-a_pedido{border-color:#c77700;background:rgba(199,119,0,.09)}.uso-a_pedido .marca:first-of-type{background:#c77700;border-color:#c77700;color:#fff;font-weight:600}
+.agente.apagado{border-style:dashed;background:transparent}.agente.apagado>div:nth-child(2){opacity:.55}.datos{min-width:0;overflow-wrap:anywhere}
 .orden{display:flex;flex-direction:column;border:1px solid var(--borde);border-radius:.6rem;overflow:hidden;background:var(--caja)}
 .orden button{border:0;border-radius:0;width:2.6rem;height:2.2rem;padding:0;background:transparent;color:var(--azul);display:grid;place-items:center}
 .orden button+button{border-top:1px solid var(--borde)}.orden button:disabled{color:var(--borde);cursor:default}
@@ -338,25 +419,37 @@ def _salir(token: str) -> str:
             "<button>Salir</button></form>")
 
 
+def _donde(combinacion: str) -> str:
+    """«Raspberry PI 5 · OpenCode · worker»."""
+    maquina, rol, programa = combinacion.split("|")
+    programas = {"opencode": "OpenCode", "kilo": "Kilo", "claude": "Claude Code"}
+    return f"{nombre_maquina(maquina)} · {programas.get(programa, programa)} · {NOMBRES_ROL.get(rol, rol).lower()}"
+
+
 def pagina_nombres(todas: dict[str, dict], actuales: dict, token: str, aviso: str = "", tema: str = "auto") -> bytes:
     partes = [_aviso(aviso), _menu(todas, "agentes"),
-              "<p class=suave>Un nombre por máquina, rol y programa. Vale en todos los proyectos. "
-              "Vacío: vuelve al original.</p>",
-              f"<form method=post action=/agentes><input type=hidden name=token value='{token}'>"]
+              "<p class=suave>Los agentes que existen. En «Proyectos» eliges cuáles usa cada uno y con qué modelo.</p>",
+              f"<form method=post action=/agentes><input type=hidden name=token value='{token}'>"
+              "<button hidden>Guardar</button>"]
+    lista = maestro(todas, actuales)
     maquina = None
-    combinaciones = _combinaciones(todas)
-    for clave in sorted(combinaciones, key=lambda c: (str(combinaciones[c][0].get("maquina")), c.split("|")[1] != "worker", c)):
-        agentes = combinaciones[clave]
-        a = agentes[0]
-        if a.get("maquina") != maquina:
-            maquina = a.get("maquina")
+    for clave, m in sorted(lista.items(), key=lambda par: (par[1]["combinacion"].split("|")[0] != "pi",
+                                                         par[1]["combinacion"].split("|")[1] != "worker",
+                                                         par[1]["combinacion"], par[0])):
+        suya = m["combinacion"].split("|")[0]
+        if suya != maquina:
+            maquina = suya
             partes.append(f"<h2>{escape(nombre_maquina(maquina))}</h2>")
-        roles = ", ".join(NOMBRES_ROL.get(r, r) for r in a.get("roles", []))
-        usan = ", ".join(sorted({str(x["proyecto"]) for x in agentes}))
-        valor = actuales["alias"].get(clave) or a.get("alias") or ""
-        partes.append(f"<label class=nombre><span><b>{escape(roles)}</b> con {escape(str(a.get('herramienta')))}<br>"
-                      f"<span class=suave>{escape(usan)}</span></span>"
-                      f"<input name='alias:{escape(clave)}' value='{escape(str(valor))}' maxlength=20></label>")
+        uso = (f"<span class=suave>En uso en: {escape(', '.join(sorted(m['usan'])))}</span>" if m["usan"]
+               else f"<button name=quitar value='{escape(clave)}'>Quitar agente</button>")
+        partes.append(f"<div class=nombre><span><b>{escape(_donde(m['combinacion']))}</b><br>{uso}</span>"
+                      f"<input name='alias:{escape(clave)}' value='{escape(str(m['nombre']))}' maxlength=20 "
+                      f"aria-label='Nombre de {escape(clave)}'></div>")
+    partes.append("<details class=entrada><summary>Crear agente</summary>"
+                  "<p><input type=text name=nuevo_nombre maxlength=20 placeholder=Nombre aria-label='Nombre del agente nuevo'> "
+                  "<select name=nuevo_programa aria-label='Máquina, programa y rol'>"
+                  + "".join(f"<option value='{escape(c)}'>{escape(_donde(c))}</option>" for c in _programas(todas))
+                  + "</select> <button name=crear value=1>Crear</button></p></details>")
     partes.append("<p class=acciones><button class=primario>Guardar</button></p></form>" + _salir(token))
     return _documento("".join(partes), tema, "/agentes")
 
@@ -391,40 +484,65 @@ def _marcar(selector: str, valor: str | None) -> str:
     return selector.replace(" selected", "").replace(buscada, buscada + " selected")
 
 
-def _alta(datos: dict, fila: list[dict], rol: str, catalogo: dict, nombre: str, enviado: dict[str, str]) -> str:
-    """El desplegable «Añadir agente» de un rol en una máquina (`fila`: los que ya hay ahí)."""
-    base = _base_para_copiar(fila, {a["nombre"] for a in datos["agente"]})
-    if base is None:
-        return ""
-    usados = {a.get("modelo") for a in fila}
-    opciones = {m: v for m, v in opciones_de_modelo(datos, {**base, "roles": [rol]}, catalogo, nombre).items()
-                if m not in usados}
-    clave = f"{rol}:{escape(base['nombre'])}"
+def _base_de(datos: dict, combinacion: str) -> dict | None:
+    """El agente de la ficha (sin ajustes) cuyo servidor usará el que se añada: mejor uno encendido."""
+    sirven = [a for a in datos["agente"] if ajustes.combinacion(a) == combinacion]
+    return min(sirven, key=lambda a: ("activo", "a_pedido", "apagado").index(_uso(a)), default=None)
+
+
+def opciones_para_anadir(todas: dict[str, dict], actuales: dict, nombre: str, rol: str,
+                         catalogo: dict) -> tuple[list[tuple[str, str, dict[str, str]]], set[str]]:
+    """([(id del maestro, título, {modelo: marca})], máquinas sin datos) para «Añadir agente» de un proyecto."""
+    datos = todas[nombre]
+    vista = ajustes.aplicar(datos, nombre, actuales)["agente"]
+    anadidos = _nuevos_de(actuales, nombre)
+    quitados = set((actuales["fichas"].get(nombre) or {}).get("quitados") or [])
     listas = (_lotes_de(catalogo, nombre) or {}).get("modelos") or {}
-    maquina = nombre_maquina(base.get("maquina"))
-    if not opciones and not listas.get(base["nombre"]):
-        ayuda = " Enciende el puente en la laptop y recarga en un minuto." if base.get("maquina") == "laptop" else ""
-        cuerpo = f"<p class=suave>Sin datos de modelos: {escape(maquina)} no responde.{ayuda}</p>"
-    elif not opciones:
-        cuerpo = "<p class=suave>Ahora no hay otro modelo disponible en esa máquina.</p>"
-    else:
+    res, sin_datos = [], set()
+    for ident, m in maestro(todas, actuales).items():
+        maquina, suyo, programa = m["combinacion"].split("|")
+        base = _base_de(datos, m["combinacion"])
+        if suyo != rol or base is None:
+            continue
+        puestos = {a.get("modelo") for a in vista if rol in a.get("roles", []) and _maestro_de(a, anadidos) == ident}
+        opciones = {}
+        if programa in ("opencode", "kilo"):
+            if not listas.get(base["nombre"]):
+                sin_datos.add(maquina)
+            opciones = opciones_de_modelo(datos, {**base, "roles": [rol]}, catalogo, nombre)
+        if ident == m["combinacion"]:   # los de la ficha que se quitaron se pueden volver a poner, haya datos o no
+            opciones = {**{a["modelo"]: "" for a in datos["agente"] if a["nombre"] in quitados and a.get("modelo")
+                           and ajustes.combinacion(a) == ident}, **opciones}
+        opciones = {x: v for x, v in opciones.items() if x not in puestos}
+        if opciones:
+            res.append((ident, f"{m['nombre'] or programa} · {nombre_maquina(maquina)}", opciones))
+    res.sort(key=lambda x: x[1])
+    return res, sin_datos
+
+
+def _alta(todas: dict[str, dict], actuales: dict, nombre: str, rol: str, catalogo: dict,
+          enviado: dict[str, str]) -> str:
+    """El desplegable «Añadir agente» de un rol: un agente del maestro con un modelo."""
+    grupos, sin_datos = opciones_para_anadir(todas, actuales, nombre, rol, catalogo)
+    cuerpo = ""
+    if grupos:
         usos = ("activo", "a_pedido") if rol == "worker" else ("activo",)
-        escrito = escape(enviado.get(f"nuevo_nombre:{clave}", ""))
-        cuerpo = (f"<p><input type=text name='nuevo_nombre:{clave}' maxlength=20 value='{escrito}' "
-                  "placeholder='Nombre (opcional)' aria-label='Nombre del agente nuevo'></p>"
-                  f"<p><select class=modelo name='nuevo_modelo:{clave}' aria-label='Modelo del agente nuevo'>"
-                  + "".join(f"<option value='{escape(m)}'>{escape(_etiqueta(datos, m, v))}</option>"
-                            for m, v in opciones.items())
-                  + f"</select> <select name='nuevo_uso:{clave}' aria-label='Uso del agente nuevo'>"
-                  + "".join(f"<option value={u}>{NOMBRES_USO[u]}</option>" for u in usos)
-                  + f"</select> <button name=agregar value='{clave}'>Añadir</button></p>")
-    abierto = " open" if enviado.get("agregar") == f"{rol}:{base['nombre']}" else ""
-    if abierto:
-        for campo in ("nuevo_modelo", "nuevo_uso"):
-            valor = escape(enviado.get(f"{campo}:{rol}:{base['nombre']}", ""))
-            cuerpo = cuerpo.replace(f"<option value='{valor}'>", f"<option value='{valor}' selected>").replace(
-                f"<option value={valor}>", f"<option value={valor} selected>") if valor else cuerpo
-    return f"<details class=entrada{abierto}><summary>Añadir agente en {escape(maquina)}</summary>{cuerpo}</details>"
+        elegido, uso = enviado.get(f"nuevo_agente:{rol}"), enviado.get(f"nuevo_uso:{rol}")
+        cuerpo = (f"<p><select class=modelo name='nuevo_agente:{rol}' aria-label='Agente y modelo'>"
+                  + "".join(f"<optgroup label='{escape(titulo)}'>" + "".join(
+                      f"<option value='{escape(f'{ident}#{m}')}'{' selected' if f'{ident}#{m}' == elegido else ''}>"
+                      f"{escape(titulo.split(' · ')[0])} — {escape(_etiqueta(todas[nombre], m, v))}</option>"
+                      for m, v in opciones.items()) + "</optgroup>" for ident, titulo, opciones in grupos)
+                  + f"</select> <select name='nuevo_uso:{rol}' aria-label='Uso del agente nuevo'>"
+                  + "".join(f"<option value={u}{' selected' if u == uso else ''}>{NOMBRES_USO[u]}</option>" for u in usos)
+                  + f"</select> <button name=agregar value='{rol}'>Añadir</button></p>")
+    for maquina in sorted(sin_datos):
+        ayuda = " Enciende el puente en la laptop y recarga en un minuto." if maquina == "laptop" else ""
+        cuerpo += f"<p class=suave>Sin datos de modelos: {escape(nombre_maquina(maquina))} no responde.{ayuda}</p>"
+    cuerpo = cuerpo or "<p class=suave>Ya están todos puestos. Para otro agente, créalo en «Agentes».</p>"
+    abierto = " open" if enviado.get("agregar") == rol else ""
+    return (f"<details class=entrada{abierto}><summary>Añadir {NOMBRES_ROL[rol].lower()}</summary>"
+            f"{cuerpo}</details>")
 
 
 def _selector_de_modelo(datos: dict, agente: dict, catalogo: dict, nombre: str, base: str | None = None) -> str:
@@ -464,7 +582,7 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
         puesto = 0
         for i, a in enumerate(fila):
             uso, ident = _uso(a), escape(a["nombre"])
-            clase, etiqueta = "agente", NOMBRES_USO[uso]
+            clase, etiqueta = f"agente uso-{uso}" + (" rev" if rol == "revisor" else ""), NOMBRES_USO[uso]
             if uso == "activo":
                 etiqueta = "Principal" if puesto == 0 else f"Respaldo {puesto}"
                 if puesto == 0:
@@ -485,14 +603,11 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
                 + _marcar(_selector_de_modelo(todas[nombre], a, catalogo or {}, nombre, bases.get(a["nombre"])),
                           enviado.get(f"modelo:{a['nombre']}")) + "<br>"
                 f"<span class=suave>{escape(nombre_maquina(a.get('maquina')))} · {escape(str(a.get('herramienta')))} · {ident}</span>"
-                + (f" <button name=quitar value='{ident}' aria-label='Quitar {ident}'>Quitar</button>"
-                   if a["nombre"] in bases else "") + "</div>"
+                + f" <button name=quitar value='{ident}' aria-label='Quitar {ident}'>Quitar</button></div>"
                 f"<select name='uso:{ident}' aria-label='Uso de {ident}'>"
                 + "".join(f"<option value={u}{' selected' if u == enviado.get(f"uso:{a['nombre']}", uso) else ''}>{NOMBRES_USO[u]}</option>" for u in opciones)
                 + "</select></div>")
-        for maquina in dict.fromkeys(a.get("maquina") for a in sorted(fila, key=lambda a: str(a.get("maquina")) != "pi")):
-            partes.append(_alta(todas[nombre], [a for a in fila if a.get("maquina") == maquina], rol,
-                                catalogo or {}, nombre, enviado))
+        partes.append(_alta(todas, actuales, nombre, rol, catalogo or {}, enviado))
     if "<select class=modelo" in "".join(partes):
         marcada = " checked" if "confirmo" in enviado else ""
         partes.append(f"<p><label><input type=checkbox name=confirmo value=1{marcada}> Confirmo usar un modelo de pago "
@@ -502,7 +617,7 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
     partes.append("<p class=acciones><button class=primario>Guardar</button> "
                   "<button name=restablecer value=1>Volver a la ficha original</button></p>"
                   "<p class=suave>Los cambios valen desde el siguiente lote que lances. «Volver a la ficha original» "
-                  "deshace el orden, el uso, los modelos y los agentes añadidos de este proyecto, no los nombres.</p></form>" + _salir(token))
+                  "deshace el orden, el uso, los modelos y los agentes añadidos o quitados de este proyecto, no los nombres.</p></form>" + _salir(token))
     return _documento("".join(partes), tema, f"/?ficha={quote(nombre)}")
 
 

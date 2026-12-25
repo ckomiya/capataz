@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 
 import pytest
 
+from capataz.opencode_api import ErrorApi, cliente_desde_ficha
 from capataz import ajustes, lanzador, paquete, web_config
 from capataz.ficha import validar_ficha
 
@@ -312,50 +313,92 @@ def test_elegir_un_modelo_de_pago_a_pedido(mundo, monkeypatch):
     assert "DeepSeek · de pago (sin probar)" in html and "nuevo · OpenCode · gratis (sin probar)" in html and "name=confirmo" in html
 
 
-def test_anadir_y_quitar_un_agente(mundo, monkeypatch):
-    fichas, _, _ = mundo
+NADA = {"alias": {}, "fichas": {}}
+BASE = "pi-opencode-worker-deepseek"
+WORKER, REVISOR = "pi|worker|opencode", "pi|revisor|opencode"
+
+
+def _web(mundo, monkeypatch):
     catalogo = _catalogo_con(mundo, monkeypatch, {"opencode/nuevo-free", "opencode/deepseek-v4.1-flash-free"})
-    todas, nada = web_config.fichas(fichas), {"alias": {}, "fichas": {}}
-    base = "pi-opencode-worker-deepseek"
-    revisor = next(a["nombre"] for a in todas["ficha.toml"]["agente"]
-                   if a["roles"] == ["revisor"] and a.get("maquina") == "pi" and a["herramienta"] == "opencode")
-    for rol, de in (("worker", base), ("revisor", revisor)):
-        html = web_config.pagina(todas, nada, "ficha.toml", "t", catalogo=catalogo).decode()
-        assert "Añadir agente" in html
-        formulario = {"ficha": "ficha.toml", "agregar": f"{rol}:{de}", f"nuevo_modelo:{rol}:{de}": "opencode/nuevo-free",
-                      f"nuevo_uso:{rol}:{de}": "activo"}
+    return mundo[0], web_config.fichas(mundo[0]), catalogo
+
+
+def _anadir(rol, ident, modelo="opencode/nuevo-free", **mas):
+    return {"ficha": "ficha.toml", "agregar": rol, f"nuevo_agente:{rol}": f"{ident}#{modelo}",
+            f"nuevo_uso:{rol}": "activo", **mas}
+
+
+def _agentes(todas, nuevos):
+    return {a["nombre"]: a for a in ajustes.aplicar(todas["ficha.toml"], "ficha.toml", nuevos)["agente"]}
+
+
+def test_anadir_y_quitar_un_agente(mundo, monkeypatch):
+    fichas, todas, catalogo = _web(mundo, monkeypatch)
+    for rol, ident in (("worker", WORKER), ("revisor", REVISOR)):
+        html = web_config.pagina(todas, NADA, "ficha.toml", "t", catalogo=catalogo).decode()
+        assert f"name='nuevo_agente:{rol}'" in html
         with pytest.raises(ValueError, match="confirmación"):
-            web_config.cambiar(nada, todas, formulario, catalogo)
-        nuevos = web_config.cambiar(nada, todas, {**formulario, "confirmo": "1"}, catalogo)
+            web_config.cambiar(NADA, todas, _anadir(rol, ident), catalogo)
+        nuevos = web_config.cambiar(NADA, todas, _anadir(rol, ident, confirmo="1"), catalogo)
         assert web_config.comprobar(fichas, nuevos) == ""
         nombre = f"pi-{rol}-extra1"
-        lista = ajustes.aplicar(todas["ficha.toml"], "ficha.toml", nuevos)
-        nuevo = next(a for a in lista["agente"] if a["nombre"] == nombre)
+        nuevo = _agentes(todas, nuevos)[nombre]
         assert (nuevo["modelo"], nuevo["roles"], nuevo["estado"]) == ("opencode/nuevo-free", [rol], "activo")
         ajustes.guardar(nuevos)
         assert validar_ficha(fichas / "ficha.toml").errores == []
         # Guardar sin más no lo borra; quitarlo sí, y la ficha vuelve a quedar como estaba.
         igual = web_config.cambiar(nuevos, todas, {"ficha": "ficha.toml"}, catalogo)
         assert igual["fichas"]["ficha.toml"]["nuevos"][0]["nombre"] == nombre
-        assert f"value='{nombre}' aria-label='Quitar" in web_config.pagina(todas, nuevos, "ficha.toml", "t",
-                                                                          catalogo=catalogo).decode()
-        assert web_config.cambiar(nuevos, todas, {"ficha": "ficha.toml", "quitar": nombre}, catalogo) == nada
-        with pytest.raises(ValueError, match="añadidos"):
-            web_config.cambiar(nuevos, todas, {"ficha": "ficha.toml", "quitar": de}, catalogo)
+        assert web_config.cambiar(nuevos, todas, {"ficha": "ficha.toml", "quitar": nombre}, catalogo) == NADA
+        ajustes.guardar(NADA)
+
+
+def test_quitar_cualquiera_y_volver_a_ponerlo(mundo, monkeypatch):
+    fichas, todas, catalogo = _web(mundo, monkeypatch)
+    html = web_config.pagina(todas, NADA, "ficha.toml", "t", catalogo=catalogo).decode()
+    assert f"value='{BASE}' aria-label='Quitar" in html
+    sin = web_config.cambiar(NADA, todas, {"ficha": "ficha.toml", "quitar": BASE}, catalogo)
+    assert BASE not in _agentes(todas, sin) and web_config.comprobar(fichas, sin) == ""
+    # Volver a ponerlo recupera el agente de la ficha, también sin datos del servidor.
+    otra_vez = web_config.cambiar(sin, todas, _anadir("worker", WORKER, "opencode/deepseek-v4.1-flash-free"), {})
+    assert BASE in _agentes(todas, otra_vez) and "nuevos" not in otra_vez["fichas"]["ficha.toml"]
+    # Nunca queda un proyecto sin principal.
+    for nombre, a in _agentes(todas, NADA).items():
+        if "revisor" in a["roles"]:
+            sin = web_config.cambiar(sin, todas, {"ficha": "ficha.toml", "quitar": nombre}, catalogo) \
+                if nombre in _agentes(todas, sin) else sin
+    assert "sin principal el revisor" in web_config.comprobar(fichas, sin)
+
+
+def test_crear_y_quitar_agentes_en_el_maestro(mundo, monkeypatch):
+    fichas, todas, catalogo = _web(mundo, monkeypatch)
+    crear = {"crear": "1", "nuevo_nombre": " EUCLIDES ", "nuevo_programa": WORKER}
+    nuevos = web_config.cambiar_nombres(NADA, todas, crear)
+    assert nuevos["maestro"] == [{"id": "m1", "nombre": "EUCLIDES", "combinacion": WORKER}]
+    html = web_config.pagina_nombres(todas, nuevos, "t").decode()
+    assert "value='m1'>Quitar agente" in html and f"value='{WORKER}'>Quitar agente" not in html
+    with pytest.raises(ValueError, match="lo usa"):
+        web_config.cambiar_nombres(nuevos, todas, {"quitar": WORKER})
+    # Se añade a un proyecto con su nombre; mientras se usa no se puede quitar del maestro.
+    puesto = web_config.cambiar(nuevos, todas, _anadir("worker", "m1", confirmo="1"), catalogo)
+    assert _agentes(todas, puesto)["pi-worker-extra1"]["alias"] == "EUCLIDES"
+    assert web_config.comprobar(fichas, puesto) == ""
+    with pytest.raises(ValueError, match="lo usa gastos-exp"):
+        web_config.cambiar_nombres(puesto, todas, {"quitar": "m1"})
+    libre = web_config.cambiar(puesto, todas, {"ficha": "ficha.toml", "quitar": "pi-worker-extra1"}, catalogo)
+    assert "maestro" not in web_config.cambiar_nombres(libre, todas, {"quitar": "m1"})
+    with pytest.raises(ValueError, match="nombre no válido"):
+        web_config.cambiar_nombres(NADA, todas, {**crear, "nuevo_nombre": "<b>x"})
 
 
 def test_si_no_se_guarda_no_se_pierde_lo_elegido(mundo, monkeypatch):
-    fichas, _, _ = mundo
-    catalogo = _catalogo_con(mundo, monkeypatch, {"opencode/nuevo-free", "opencode/deepseek-v4.1-flash-free"})
-    todas, nada = web_config.fichas(fichas), {"alias": {}, "fichas": {}}
-    base = "pi-opencode-worker-deepseek"
-    enviado = {f"uso:{base}": "apagado", f"modelo:{base}": "opencode/nuevo-free",
-               "agregar": f"worker:{base}", f"nuevo_modelo:worker:{base}": "opencode/nuevo-free",
-               f"nuevo_uso:worker:{base}": "a_pedido"}
-    html = web_config.pagina(todas, nada, "ficha.toml", "t", "No se guardó: x", catalogo=catalogo,
+    _, todas, catalogo = _web(mundo, monkeypatch)
+    enviado = {**_anadir("worker", WORKER), f"uso:{BASE}": "apagado", f"modelo:{BASE}": "opencode/nuevo-free",
+               "nuevo_uso:worker": "a_pedido"}
+    html = web_config.pagina(todas, NADA, "ficha.toml", "t", "No se guardó: x", catalogo=catalogo,
                              enviado=enviado).decode()
     assert "<option value=apagado selected>" in html and "<option value=a_pedido selected>" in html
-    assert "<option value='opencode/nuevo-free' selected>" in html
+    assert f"<option value='{WORKER}#opencode/nuevo-free' selected>" in html
     assert "<details class=entrada open>" in html and html.count("No se guardó: x") == 2
 
 
@@ -374,19 +417,10 @@ def test_sin_respuesta_de_la_maquina_se_dice():
     assert "Ahora no hay otro modelo disponible" not in html
 
 
-def test_nombre_propio_del_agente_anadido(mundo, monkeypatch):
-    fichas, _, _ = mundo
-    catalogo = _catalogo_con(mundo, monkeypatch, {"opencode/nuevo-free", "opencode/deepseek-v4.1-flash-free"})
-    todas, nada = web_config.fichas(fichas), {"alias": {}, "fichas": {}}
-    base = "pi-opencode-worker-deepseek"
-    formulario = {"ficha": "ficha.toml", "agregar": f"worker:{base}", f"nuevo_modelo:worker:{base}": "opencode/nuevo-free",
-                  f"nuevo_nombre:worker:{base}": " EUCLIDES ", "confirmo": "1"}
-    assert f"name='nuevo_nombre:worker:{base}'" in web_config.pagina(todas, nada, "ficha.toml", "t",
-                                                                    catalogo=catalogo).decode()
-    nuevos = web_config.cambiar(nada, todas, formulario, catalogo)
-    nuevos["alias"]["pi|worker|opencode"] = "PITAGORAS"
-    agentes = {a["nombre"]: a.get("alias") for a in ajustes.aplicar(todas["ficha.toml"], "ficha.toml", nuevos)["agente"]}
-    assert agentes["pi-worker-extra1"] == "EUCLIDES" and agentes[base] == "PITAGORAS"
-    assert web_config.comprobar(fichas, nuevos) == ""
-    with pytest.raises(ValueError, match="nombre no válido"):
-        web_config.cambiar(nada, todas, {**formulario, f"nuevo_nombre:worker:{base}": "<b>x"}, catalogo)
+
+def test_se_preguntan_los_modelos_aunque_el_agente_este_apagado(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))   # sin claves: basta ver que llega hasta leer la clave
+    with pytest.raises(ErrorApi, match="no hay un agente"):
+        cliente_desde_ficha(PI / "ficha.toml", "laptop-opencode-worker")
+    with pytest.raises(ErrorApi, match="clave"):
+        cliente_desde_ficha(PI / "ficha.toml", "laptop-opencode-worker", cualquiera=True)
