@@ -37,8 +37,11 @@ def equipo(ficha: Path, ajustes: dict | None = None) -> dict:
 def guardar(ficha: Path, destino: Path, ajustes: dict | None = None) -> Path:
     """Escribe <destino>/equipo-<proyecto>.json de una vez, legible por el grupo (el del monitor)."""
     datos = equipo(ficha, ajustes)
-    ruta = Path(destino) / f"equipo-{re.sub(r'[^A-Za-z0-9._-]', '-', datos['proyecto'])}.json"
-    fd, tmp = tempfile.mkstemp(prefix=".equipo-", dir=destino)
+    return escribir(datos, Path(destino) / f"equipo-{re.sub(r'[^A-Za-z0-9._-]', '-', datos['proyecto'])}.json")
+
+
+def escribir(datos: dict, ruta: Path) -> Path:
+    fd, tmp = tempfile.mkstemp(prefix=".equipo-", dir=ruta.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(datos, f, ensure_ascii=False, indent=1)

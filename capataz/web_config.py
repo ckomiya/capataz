@@ -281,6 +281,7 @@ class Servidor(ThreadingHTTPServer):
             return ""
         try:
             todas, actuales = fichas(self.fichas), ajustes.leer()
+            equipos.publicar(todas, actuales, self.pizarras)
             for ficha in equipos.modelo_de(todas, actuales)["proyectos"]:
                 # el equipo del primer worker del proyecto, con los revisores que lo ven
                 primero = equipos.workers_de(todas, actuales, ficha)[0]["nombre"]

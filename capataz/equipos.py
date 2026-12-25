@@ -10,8 +10,9 @@ usa el capataz.
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
-from . import ajustes
+from . import ajustes, equipo
 from .lanzador import fichas_por_maquina
 
 PROGRAMAS = ("opencode", "kilo", "claude")
@@ -198,6 +199,25 @@ def para_lote(fichas: dict[str, dict], actuales: dict, ficha: str, worker: str) 
     propios.update(uso=uso, orden=obreros + jueces,
                    nombres={**{n: worker for n in obreros}, **{n: r["nombre"] for n, r in zip(jueces, equipo)}})
     return usada, str(elegido["maquina"]), lote
+
+
+def para_monitor(modelo: dict) -> dict:
+    """El modelo con nombres en vez de identificadores (lo que el monitor muestra: equipos.json)."""
+    workers = {w["id"]: w["nombre"] for w in modelo["workers"]}
+    revisores = {r["id"]: r["nombre"] for r in modelo["revisores"]}
+    miembro = ("maquina", "programa", "modelo", "modo")
+    return {"workers": [{"nombre": w["nombre"], "miembros": [{k: m.get(k) for k in miembro} for m in w["miembros"]]}
+                        for w in modelo["workers"]],
+            "revisores": [{k: r.get(k) for k in ("nombre", "maquina", "programa", "modelo")}
+                          for r in modelo["revisores"]],
+            "proyectos": [{"proyecto": p["nombre"], "workers": [workers[i] for i in p["workers"]],
+                           "excluidos": [revisores[i] for i in p["excluidos"]]}
+                          for p in modelo["proyectos"].values()]}
+
+
+def publicar(fichas: dict[str, dict], actuales: dict, destino: Path) -> Path:
+    """Escribe <destino>/equipos.json: workers, revisores y qué atiende cada proyecto."""
+    return equipo.escribir(para_monitor(modelo_de(fichas, actuales)), Path(destino) / "equipos.json")
 
 
 def texto(modelo: dict, nombre_maquina=str) -> str:

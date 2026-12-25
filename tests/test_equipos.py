@@ -96,3 +96,17 @@ def test_el_worker_unido_completa_lo_que_la_ficha_no_tenia():
 def test_un_worker_que_no_es_del_proyecto_no_se_lanza():
     with pytest.raises(ValueError, match="NADIE"):
         equipos.para_lote({"ficha.toml": _ficha("uno", PI, REV)}, VACIOS, "ficha.toml", "NADIE")
+
+
+def test_publicar_deja_para_el_monitor_solo_nombres(tmp_path):
+    modelo = {"workers": [{"id": "w1", "nombre": "UNO", "miembros": [
+                  {"maquina": "pi", "programa": "opencode", "modelo": "m/a", "modo": "solo"}]}],
+              "revisores": [{"id": "r1", "nombre": "JUEZ", "maquina": "pi", "programa": "opencode", "modelo": "m/b",
+                             "clave": "no-sale"}],
+              "proyectos": {"ficha.toml": {"nombre": "demo", "workers": ["w1"], "excluidos": ["r1"]}}}
+    assert equipos.para_monitor(modelo) == {
+        "workers": [{"nombre": "UNO", "miembros": [
+            {"maquina": "pi", "programa": "opencode", "modelo": "m/a", "modo": "solo"}]}],
+        "revisores": [{"nombre": "JUEZ", "maquina": "pi", "programa": "opencode", "modelo": "m/b"}],
+        "proyectos": [{"proyecto": "demo", "workers": ["UNO"], "excluidos": ["JUEZ"]}],
+    }

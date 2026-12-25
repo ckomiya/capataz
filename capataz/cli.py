@@ -232,9 +232,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _equipo_cmd(a) -> int:
-    from . import equipo
+    from . import ajustes, equipo, equipos, web_config
     try:
         print(f"Equipo guardado en {equipo.guardar(a.ficha, a.destino)}")
+        equipos.publicar(web_config.fichas(a.ficha.resolve().parent), ajustes.leer(), a.destino)
         return 0
     except (OSError, ValueError) as e:
         print(f"ERROR  no se pudo guardar el equipo: {e}")
@@ -595,6 +596,9 @@ def _web_cmd(a) -> int:
     fichas = Path(__file__).resolve().parents[1] / "ejemplos" / "pi"
     servidor = web_config.Servidor(("127.0.0.1", a.puerto), fichas, archivo, a.pizarras, a.host_permitido)
     print(f"Web de configuración en 127.0.0.1:{a.puerto}", flush=True)
+    aviso = servidor.actualizar_equipos()   # que el monitor vea los equipos sin tener que guardar nada
+    if aviso:
+        print(aviso.strip(), flush=True)
     servidor.serve_forever()
     return 0
 
