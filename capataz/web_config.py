@@ -199,6 +199,7 @@ nav a[aria-current]{background:var(--azul);border-color:var(--azul);color:var(--
 .orden button+button{border-top:1px solid var(--borde)}.orden button:disabled{color:var(--borde);cursor:default}
 .orden svg{width:1.1rem;height:1.1rem;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .marca{display:inline-block;border:1px solid var(--borde);border-radius:999px;padding:0 .55rem;font-size:.75rem;margin-left:.4rem;background:var(--caja)}
+.marca.caido{border-color:#c77700;color:#c77700;font-weight:600}
 .suave{color:var(--suave);font-size:.85rem}input,select,button{font:inherit;color:var(--texto);background:var(--caja);border:1px solid var(--borde);border-radius:.6rem;padding:.45rem .7rem;max-width:100%}
 button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--azul);outline-offset:2px}
 .primario{background:var(--azul);border-color:var(--azul);color:var(--sobre);font-weight:600}.acciones{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.2rem}
@@ -275,7 +276,7 @@ def _modelo_corto(modelo: str) -> str:
 
 
 def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, aviso: str = "",
-           tema: str = "auto") -> bytes:
+           tema: str = "auto", catalogo: dict | None = None) -> bytes:
     if nombre not in todas:
         nombre = next(iter(todas), "")
     if not nombre:
@@ -283,7 +284,14 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
     partes = [_aviso(aviso), _menu(todas, nombre),
               f"<form method=post action=/guardar><input type=hidden name=token value='{token}'>"
               f"<input type=hidden name=ficha value='{escape(nombre)}'><button hidden>Guardar</button>"]
-    for fila in _filas(ajustes.aplicar(todas[nombre], nombre, actuales)["agente"]):
+    faltan = set((_lotes_de(catalogo or {}, nombre) or {}).get("sin_modelo", []))
+    agentes = ajustes.aplicar(todas[nombre], nombre, actuales)["agente"]
+    caidos = [a for a in agentes if a["nombre"] in faltan and _uso(a) != "apagado"]
+    if caidos:
+        partes.append(_aviso("Modelo ya no disponible: " + ", ".join(
+            f"{_modelo_corto(str(a.get('modelo')))} ({a['nombre']})" for a in caidos)
+            + ". Ponlo en «Apagado» o cambia el modelo en la ficha."))
+    for fila in _filas(agentes):
         rol = fila[0]["roles"][0]
         partes.append(f"<h2>{NOMBRES_ROL[rol]} · {escape(nombre_maquina(fila[0].get('maquina')))}</h2>")
         puesto = 0
@@ -305,7 +313,8 @@ def pagina(todas: dict[str, dict], actuales: dict, nombre: str, token: str, avis
                 for paso, texto, dibujo, tope in (("-1", "Subir", SUBIR, i == 0), ("1", "Bajar", BAJAR, i == len(fila) - 1)))
             partes.append(
                 f"<div class='{clase}'><div class=orden>{flechas}</div><div class=datos>"
-                f"<b>{escape(str(a.get('alias') or a['nombre']))}</b><span class=marca>{etiqueta}</span><br>"
+                f"<b>{escape(str(a.get('alias') or a['nombre']))}</b><span class=marca>{etiqueta}</span>"
+                + ("<span class='marca caido'>No disponible</span>" if a["nombre"] in faltan else "") + "<br>"
                 f"{escape(_modelo_corto(str(a.get('modelo') or 'sin datos')))}<br>"
                 f"<span class=suave>{escape(str(a.get('herramienta')))} · {ident}</span></div>"
                 f"<select name='uso:{ident}' aria-label='Uso de {ident}'>"
@@ -481,7 +490,8 @@ class _Peticion(BaseHTTPRequestHandler):
             elif url.path == "/agentes":
                 cuerpo = pagina_nombres(todas, actuales, sesion[1], aviso, tema)
             else:
-                cuerpo = pagina(todas, actuales, consulta.get("ficha", [""])[0], sesion[1], aviso, tema)
+                cuerpo = pagina(todas, actuales, consulta.get("ficha", [""])[0], sesion[1], aviso, tema,
+                                self._catalogo())
         except (OSError, ValueError) as e:
             return self._enviar(500, _documento(_aviso(str(e)), tema))
         self._enviar(200, cuerpo)
@@ -510,6 +520,10 @@ class _Peticion(BaseHTTPRequestHandler):
         if self.path not in ("/guardar", "/agentes"):
             return self._enviar(404, b"No encontrado")
         self._guardar(formulario, sesion[1])
+
+    def _catalogo(self) -> dict:
+        from . import lanzador  # aquí: lanzador usa este módulo
+        return lanzador._leer_json(lanzador.carpeta(self.server.casa) / "catalogo.json", {})
 
     def _lotes(self, ruta: str, consulta: dict, todas: dict, token: str, tema: str) -> bytes:
         from . import lanzador  # aquí: lanzador usa este módulo
@@ -550,7 +564,7 @@ class _Peticion(BaseHTTPRequestHandler):
         def mostrar(actuales: dict, aviso: str) -> bytes:
             if de_nombres:
                 return pagina_nombres(todas, actuales, token, aviso, tema)
-            return pagina(todas, actuales, nombre, token, aviso, tema)
+            return pagina(todas, actuales, nombre, token, aviso, tema, self._catalogo())
 
         with self.server.cerrojo:
             try:

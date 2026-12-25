@@ -146,6 +146,7 @@ def cumplir(mundo, correr, accion="ejecutar", lote="L-001", dev="pi", ficha="fic
 @pytest.fixture
 def sin_red(monkeypatch):
     monkeypatch.setattr(lanzador, "traer", lambda clon, proyecto: True)
+    monkeypatch.setattr(lanzador, "modelos_del_servidor", lambda ficha, agente: None)
 
 
 def test_ejecutar_llama_a_lanzar_con_lo_elegido(mundo, sin_red):
@@ -253,3 +254,20 @@ def test_la_web_espera_hasta_que_el_catalogo_refleja_la_solicitud(mundo, sin_red
     catalogo = json.loads((lanzador.carpeta(casa) / "catalogo.json").read_text(encoding="utf-8"))
     lote = catalogo["proyectos"]["ficha.toml"]["lotes"][0]
     assert lote["estado"] == "descartado" and "ya no retiene" in catalogo["mensaje"]
+
+
+def test_marca_el_modelo_que_el_servidor_ya_no_ofrece(mundo, monkeypatch):
+    fichas, casa, _ = mundo
+    monkeypatch.setattr(lanzador, "traer", lambda clon, proyecto: True)
+    ofrecidos = {"opencode/deepseek-v4.1-flash-free", "openrouter/particle-ai/particle-1:free", "llamacpp/qwen3-4b"}
+    monkeypatch.setattr(lanzador, "modelos_del_servidor", lambda ficha, agente: ofrecidos)
+    lanzador.refrescar(fichas, casa)
+    catalogo = json.loads((lanzador.carpeta(casa) / "catalogo.json").read_text(encoding="utf-8"))
+    assert catalogo["proyectos"]["ficha.toml"]["sin_modelo"] == ["pi-opencode-worker", "pi-opencode-revisor"]
+    todas = web_config.fichas(fichas)
+    html = web_config.pagina(todas, {"alias": {}, "fichas": {}}, "ficha.toml", "t", catalogo=catalogo).decode()
+    assert html.count(">No disponible<") == 2 and "subq-savant-1.4 (pi-opencode-worker)" in html
+    monkeypatch.setattr(lanzador, "modelos_del_servidor", lambda ficha, agente: None)   # servidor apagado
+    lanzador.refrescar(fichas, casa)
+    catalogo = json.loads((lanzador.carpeta(casa) / "catalogo.json").read_text(encoding="utf-8"))
+    assert catalogo["proyectos"]["ficha.toml"]["sin_modelo"] == []
