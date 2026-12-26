@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 from .comun import normalizar
-from .escucha import _PENDIENTE
+from .escucha import _PENDIENTE, a_medias, reanudar
 from .ficha import HERRAMIENTAS
 from .opencode_api import ErrorApi, cliente_desde_ficha
 from .paquete import RE_TAREA, _cabecera_y_secciones, _lista, lotes_previos
@@ -161,6 +161,19 @@ def _pendiente_de(casa: Path, repo: str, ident: str) -> Path | None:
         except (IndexError, ValueError, TypeError):
             continue
     return None
+
+
+def _a_medias_de(casa: Path, repo: str, ident: str) -> list:
+    """Lo que `/reanudar` ofrecería de ese lote, del más antiguo al más reciente."""
+    res = []
+    for dato in a_medias(casa):
+        args = _leer_json(dato.archivo, {}).get("args") or []
+        try:
+            if Path(args[0]).name == ident and Path(args[args.index("--repo") + 1]).name == repo:
+                res.append(dato)
+        except (IndexError, ValueError, TypeError):
+            continue
+    return sorted(res, key=lambda x: x.archivo.stat().st_mtime if x.archivo.exists() else 0)
 
 
 def bloqueo(lote: dict, todos: list[dict]) -> str:
@@ -337,7 +350,12 @@ def cumplir(solicitud: dict, carpeta_fichas: Path, casa: Path, pizarras: Path, c
         if pendiente is None:
             return f"{ident} no está corriendo: no hay nada que detener."
         marca_detener(pendiente).touch()
-        return f"Se pidió detener {ident}. En unos segundos queda detenido; se continúa con /reanudar en Telegram."
+        return f"Se pidió detener {ident}. En unos segundos queda detenido; se continúa con «Reanudar»."
+    if accion == "reanudar":
+        suyos = _a_medias_de(casa, repo, ident)
+        if not suyos:
+            return f"{ident} no tiene nada que reanudar."
+        return reanudar(casa, suyos[-1].dato)
     if accion != "ejecutar":
         return "Solicitud no válida."
     if proyecto["aviso"]:

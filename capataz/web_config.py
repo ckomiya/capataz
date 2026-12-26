@@ -184,7 +184,7 @@ def _etiqueta(datos: dict, modelo: str, marca: str = "", programa: str = "") -> 
 
 # --- lotes ---------------------------------------------------------------------------------------------
 CATALOGO_VIEJO_S = 300
-NOMBRES_ACCION = {"ejecutar": "Ejecutar", "descartar": "No lo voy a fusionar", "detener": "Detener"}
+NOMBRES_ACCION = {"ejecutar": "Ejecutar", "descartar": "No lo voy a fusionar", "detener": "Detener", "reanudar": "Reanudar"}
 
 
 def _lotes_de(catalogo: dict, nombre: str) -> dict | None:
@@ -233,11 +233,15 @@ def pagina_lotes(todas: dict[str, dict], nombre: str, catalogo: dict, esperando:
                               f"<select name=worker aria-label='Worker para {ident}'>{opciones}</select> "
                               "<button class=primario>Ejecutar</button></form>")
             elif estado in ("corriendo", "en pausa"):
+                if estado == "en pausa":
+                    partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=reanudar>"
+                                  f"<button class=primario>{NOMBRES_ACCION['reanudar']}</button></form>")
                 partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=detener>"
                               f"<button>{NOMBRES_ACCION['detener']}</button></form>")
             elif estado in ("sin fusionar", "detenido"):
                 if estado == "detenido":
-                    partes.append("<p class=suave>Para continuarlo, escribe /reanudar en Telegram.</p>")
+                    partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=reanudar>"
+                                  f"<button class=primario>{NOMBRES_ACCION['reanudar']}</button></form>")
                 partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=descartar>"
                               f"<button>{NOMBRES_ACCION['descartar']}</button></form>")
             partes.append("</div>")
@@ -257,8 +261,10 @@ def pagina_confirmar(todas: dict[str, dict], catalogo: dict, pedido: dict, token
     if accion == "ejecutar":
         detalle.append(f"<p>Worker <b>{escape(worker)}</b></p>")
     elif accion == "detener":
-        detalle.append("<p>Se corta la tarea en curso; las ya aprobadas se conservan. Si la continúas con /reanudar, "
+        detalle.append("<p>Se corta la tarea en curso; las ya aprobadas se conservan. Si lo reanudas, "
                        "la tarea cortada empieza de nuevo.</p>")
+    elif accion == "reanudar":
+        detalle.append("<p>Continúa con el mismo worker. Las tareas ya aprobadas no se repiten.</p>")
     else:
         detalle.append("<p>Sus archivos dejan de retener a otros lotes. La rama no se borra.</p>")
     ocultos = "".join(f"<input type=hidden name={k} value='{escape(v)}'>" for k, v in

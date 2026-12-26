@@ -109,7 +109,7 @@ def reanudar(casa: Path, dato: str) -> str:
         return f"Reintentando ya: {lote.lote} ({lote.dev})."
     destino = lote.archivo.with_suffix("")  # quita .parado o .fallido
     if destino.exists():
-        return f"El dev «{lote.dev}» ya tiene un lote pendiente. Espera a que termine y vuelve a escribir /reanudar."
+        return f"El dev «{lote.dev}» ya tiene un lote pendiente. Espera a que termine y vuelve a pedirlo."
     args = _args(lote.archivo)
     if "--reanudar" not in args:
         args.append("--reanudar")
