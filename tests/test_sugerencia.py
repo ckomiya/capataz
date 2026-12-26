@@ -38,3 +38,12 @@ def test_lo_mejor_de_cada_bolsa():
     hechos = _hechos(a=("aprobó (30 s)", "6 de 6"), b=("aprobó (20 s)", "6 de 6"), promo=("no aprobó", None))
     assert sugerencia.por_bolsa(list(hechos), hechos, BOLSAS) == {
         "zen": {"worker": "zen/b", "revisores": ["zen/a", "zen/b"]}, "promo": {"worker": None, "revisores": []}}
+
+
+def test_no_repite_el_mismo_modelo_aunque_venga_de_otra_bolsa():
+    hechos = _hechos(rapido=("aprobó (10 s)", None), otra__gemelo=("aprobó (20 s)", "6 de 6"),
+                     kilo__x__juez=(None, "6 de 6"), openrouter__y__juez=(None, "6 de 6"),
+                     openrouter__z__rapido=(None, "6 de 6"), tercero=(None, "6 de 6"))
+    s = sugerencia.sugerir(list(hechos), hechos, BOLSAS)
+    assert s["respaldo"] == "otra/gemelo"
+    assert s["revisores"] == ["kilo/x/juez", "zen/tercero", "otra/gemelo"]

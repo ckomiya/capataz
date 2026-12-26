@@ -16,9 +16,11 @@ import sys
 import time
 from pathlib import Path
 
-from . import ajustes
+from . import ajustes, consumo, sugerencia
 
 MAX_MODELOS = 5
+DIAS_APROBADO = 7   # «Examinar todo» no repite lo aprobado en estos días
+FRENO = 2           # modelos seguidos «sin juicio» en una bolsa: se deja el resto de esa bolsa
 VIGENCIA_S = 3600   # una solicitud más vieja no se cumple
 AVISO_S = 3600      # cuánto se muestra cómo salió
 TIPOS = ("worker", "revisor")
@@ -159,8 +161,44 @@ def _examinar(tipo: str, ficha: Path, agente: str, modelo: str, correr, apagado:
     return juicio(tipo, r.returncode, salida)
 
 
+def _al_dia(hechos: dict, modelo: str, tipo: str, hoy: datetime.date) -> bool:
+    """Juzgado hoy, o aprobado hace pocos días. Un «sin juicio» se vuelve a intentar."""
+    r = (hechos.get(modelo) or {}).get(tipo)
+    if not isinstance(r, dict) or r.get("texto") == "sin juicio":
+        return False
+    try:
+        dias = (hoy - datetime.date.fromisoformat(str(r.get("fecha")))).days
+    except ValueError:
+        return False
+    aprobo = (sugerencia.segundos_worker(hechos, modelo) is not None if tipo == "worker"
+              else sugerencia.aprobo_revisor(hechos, modelo))
+    return dias == 0 or (aprobo and 0 < dias < DIAS_APROBADO)
+
+
+def openrouter_al_tope(cuenta: Path) -> bool:
+    """El contador de hoy (día UTC) llegó a su límite. Sin dato de hoy no se frena."""
+    datos = _leer(Path(cuenta))
+    try:
+        usados, limite, hora = int(datos["usados"]), int(datos["limite"]), float(datos["hora"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return int(hora // 86400) == int(time.time() // 86400) and usados >= limite
+
+
+def planear(modelos: list[str], tipos: list[str], disponibles: dict, hechos: dict, hoy: datetime.date, todo: bool,
+            bolsas: dict, cuenta: Path) -> list[tuple[str, str]]:
+    """Las pruebas (modelo, tipo) que se harían ahora."""
+    pruebas = [(m, t) for m in (sorted(modelos) if todo else modelos[:MAX_MODELOS]) for t in TIPOS
+               if t in tipos and t in disponibles.get(m, {})]
+    if not todo:
+        return pruebas
+    tope = openrouter_al_tope(cuenta)
+    return [(m, t) for m, t in pruebas if not _al_dia(hechos, m, t, hoy)
+            and not (tope and sugerencia.bolsa_de(m, bolsas) == "openrouter")]
+
+
 def cumplir(casa: Path, carpeta_fichas: Path, todas: dict[str, dict], catalogo: dict, correr=subprocess.run,
-            hoy: datetime.date | None = None) -> str:
+            hoy: datetime.date | None = None, cuenta: Path = consumo.ARCHIVO) -> str:
     """Cumple la solicitud pendiente, si hay. Devuelve lo que se le muestra a Chris."""
     ruta = carpeta(casa) / "solicitud.json"
     pedido = _leer(ruta)
@@ -173,24 +211,29 @@ def cumplir(casa: Path, carpeta_fichas: Path, todas: dict[str, dict], catalogo: 
     disponibles = candidatos(todas, catalogo)
     todo = pedido.get("todo") is True
     modelos = list(pedido.get("modelos") or [])
-    pruebas = [(m, t) for m in (modelos if todo else modelos[:MAX_MODELOS]) for t in TIPOS
-               if t in (pedido.get("tipos") or []) and t in disponibles.get(m, {})]
     hoy = hoy or datetime.date.today()
-    if todo:   # «Examinar todo» no repite lo que hoy ya tiene juicio
-        previos = resultados(casa)
-        pruebas = [(m, t) for m, t in pruebas if not _juzgado_hoy(previos, m, t, hoy)]
-        if not pruebas:
-            return _decir(casa, "Todo lo que se puede examinar ya tiene resultado de hoy.")
-    hechas, parado, notas, inicio = 0, "", {}, time.time()
+    bolsas = sugerencia.leer_bolsas(carpeta_fichas)
+    pruebas = planear(modelos, pedido.get("tipos") or [], disponibles, resultados(casa), hoy, todo, bolsas, cuenta)
+    if todo and not pruebas:
+        return _decir(casa, f"Nada que examinar: lo aprobado en los últimos {DIAS_APROBADO} días y lo juzgado hoy "
+                            "no se repite, y OpenRouter no se toca si llegó a su tope.")
+    total, pendientes = len(pruebas), list(pruebas)
+    hechas, parado, frenos, seguidos, notas, inicio = 0, "", [], {}, {}, time.time()
     with cerrojo(casa):
         try:
-            for modelo, tipo in pruebas:
+            while pendientes:
                 if (Path(casa) / "trabajo-pendiente.json").exists():
                     parado = " Se paró porque empezó un lote."
                     break
+                modelo, tipo = pendientes.pop(0)
+                bolsa = sugerencia.bolsa_de(modelo, bolsas)
+                if todo and bolsa == "openrouter" and openrouter_al_tope(cuenta):
+                    pendientes = [p for p in pendientes if sugerencia.bolsa_de(p[0], bolsas) != bolsa]
+                    frenos.append(" OpenRouter llegó a su tope de hoy: se dejó el resto.")
+                    continue
                 _escribir(carpeta(casa) / "en_curso.json",
-                          {"texto": f"Examinando {modelo} como {tipo} ({hechas + 1} de {len(pruebas)})…",
-                           "hechas": hechas, "total": len(pruebas), "inicio": inicio})
+                          {"texto": f"Examinando {modelo} como {tipo} ({hechas + 1} de {hechas + len(pendientes) + 1})…",
+                           "hechas": hechas, "total": hechas + len(pendientes) + 1, "inicio": inicio})
                 ficha, agente = disponibles[modelo][tipo]
                 apagado = any(a.get("nombre") == agente and a.get("estado") != "activo"
                               for a in todas[ficha].get("agente", []))
@@ -200,15 +243,19 @@ def cumplir(casa: Path, carpeta_fichas: Path, todas: dict[str, dict], catalogo: 
                 notas.setdefault(modelo, []).append(f"{tipo} {texto}")
                 _escribir(carpeta(casa) / "resultados.json", todos)
                 hechas += 1
+                if texto == "sin juicio":   # cuenta modelos, no pruebas: uno roto no frena a los demás
+                    seguidos.setdefault(bolsa, set()).add(modelo)
+                else:
+                    seguidos.pop(bolsa, None)
+                resto = [p for p in pendientes if sugerencia.bolsa_de(p[0], bolsas) != bolsa]
+                if todo and len(seguidos.get(bolsa, ())) >= FRENO and len(resto) < len(pendientes):
+                    pendientes = resto
+                    nombre = bolsas["bolsas"].get(bolsa, {}).get("nombre") or bolsa
+                    frenos.append(f" Bolsa {nombre}: {FRENO} modelos seguidos «sin juicio», se dejó el resto.")
         finally:
             (carpeta(casa) / "en_curso.json").unlink(missing_ok=True)
     como = "".join(f" {m.split('/', 1)[-1]}: {', '.join(n)}." for m, n in notas.items())
-    return _decir(casa, f"Examen terminado: {hechas} de {len(pruebas)} pruebas.{parado}{como}")
-
-
-def _juzgado_hoy(hechos: dict, modelo: str, tipo: str, hoy: datetime.date) -> bool:
-    r = (hechos.get(modelo) or {}).get(tipo)
-    return isinstance(r, dict) and r.get("fecha") == hoy.isoformat() and r.get("texto") != "sin juicio"
+    return _decir(casa, f"Examen terminado: {hechas} de {total} pruebas.{parado}{''.join(frenos)}{como}")
 
 
 def _decir(casa: Path, texto: str) -> str:

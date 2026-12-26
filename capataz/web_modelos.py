@@ -9,35 +9,16 @@ from __future__ import annotations
 import datetime
 import json
 import time
-import tomllib
 from html import escape
 from pathlib import Path
 
 from . import ajustes, consumo, equipos, examen, sugerencia
+from .sugerencia import _texto, leer_bolsas
 from .web_config import ORIGENES, _aviso, _documento, _lotes_de, _menu, _modelo_corto, _salir
 
 SIN_DATOS = "sin datos"
 SEGURIDAD = {"confirmado": "Confirmado", "documentado": "Según su documentación", "dudoso": "Dudoso"}
 DIAS_VIEJO = 30
-
-
-def _texto(valor) -> str:
-    return valor if isinstance(valor, str) else ""
-
-
-def leer_bolsas(carpeta: Path) -> dict:
-    """{revisado, bolsas: {proveedor: datos}, modelos: {id: datos}}. Sin archivo o roto: vacío, con su aviso."""
-    res = {"revisado": None, "bolsas": {}, "modelos": {}, "aviso": ""}
-    try:
-        datos = tomllib.loads((Path(carpeta) / "bolsas.toml").read_text(encoding="utf-8"))
-        res["bolsas"] = {b["proveedor"]: b for b in datos.get("bolsa", []) if _texto(b.get("proveedor"))}
-        res["modelos"] = {m["id"]: m for m in datos.get("modelo", []) if _texto(m.get("id"))}
-    except (OSError, ValueError, TypeError, AttributeError, KeyError):
-        res["aviso"] = "No se pudo leer bolsas.toml: las cuotas y la privacidad salen «sin datos»."
-        return res
-    if isinstance(datos.get("revisado"), datetime.date):
-        res["revisado"] = datos["revisado"]
-    return res
 
 
 def ofrecidos(todas: dict, catalogo: dict) -> set[str] | None:
@@ -226,13 +207,20 @@ def pagina(carpeta: Path, todas: dict, actuales: dict, catalogo: dict, tema: str
             partes.append(_sugerencia(sorted(m for ms in grupos.values() for m in ms), hechos, bolsas))
         partes.append(f"<form method=post action=/examinar><input type=hidden name=token value='{escape(token)}'>")
         partes += [_bolsa(p, ms, bolsas, usos, posibles, hechos, cuenta) for p, ms in grupos.items()]
+        gratis = [m for m in posibles if es_gratuito(m, bolsas)]
+        plan = examen.planear(gratis, list(examen.TIPOS), posibles, hechos, hoy or datetime.date.today(), True,
+                              bolsas, cuenta)
+        n = len({m for m, _ in plan})
+        cuantos = f"{n} modelo{'' if n == 1 else 's'}, {len(plan)} prueba{'' if len(plan) == 1 else 's'}"
         partes.append("<p class=acciones>" + "".join(
             f"<label><input type=checkbox name=tipo_{t} checked> Examen de {t}</label>" for t in examen.TIPOS)
             + "</p><p class=acciones>"
             f"<button class=primario{' disabled' if marcha else ''}>Examinar marcados</button> "
-            f"<button name=todo value=1{' disabled' if marcha else ''}>Examinar todo</button></p>"
-            f"<p class=suave>«Examinar marcados» admite hasta {examen.MAX_MODELOS} modelos. «Examinar todo» salta lo que "
-            "hoy ya tiene resultado. Cuenta unos minutos por modelo; gasta cupo y no corre si hay un lote en marcha."
+            f"<button name=todo value=1{' disabled' if marcha else ''}>Examinar todo ({cuantos})</button></p>"
+            f"<p class=suave>«Examinar marcados» admite hasta {examen.MAX_MODELOS} modelos. «Examinar todo» salta lo aprobado "
+            f"en los últimos {examen.DIAS_APROBADO} días y lo ya juzgado hoy; deja una bolsa tras {examen.FRENO} modelos seguidos "
+            "«sin juicio» y deja OpenRouter al llegar a su tope. El número de arriba es con los dos exámenes marcados. "
+            "Cuenta unos minutos por modelo; gasta cupo y no corre si hay un lote en marcha."
             "</p></form>")
         if not grupos:
             partes.append("<p>Los servidores no ofrecen hoy ningún modelo gratuito.</p>")
