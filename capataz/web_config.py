@@ -164,7 +164,7 @@ def _modelo_corto(modelo: str) -> str:
     return modelo.split("/")[-1].removesuffix("-free").removesuffix(":free")
 
 
-ORIGENES = {"opencode": "OpenCode", "kilo": "Kilo", "openrouter": "OpenRouter", "nvidia": "Nvidia",
+ORIGENES = {"opencode": "OpenCode", "kilo": "Kilo", "openrouter": "OpenRouter", "google": "Google", "nvidia": "Nvidia",
             "deepseek": "DeepSeek", "anthropic": "Anthropic", "llamacpp": "en la máquina"}
 
 

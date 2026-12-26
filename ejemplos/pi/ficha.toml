@@ -249,6 +249,20 @@ gratuito = true
 aprobado = true
 roles = ["revisor"]
 
+[[modelo]]
+id = "google/gemini-3.8-flash"   # solo revisor; clave: scripts/pi/alta_google.sh
+grupo_cupo = "google-gratis"
+gratuito = true
+aprobado = true
+roles = ["revisor"]
+
+[[modelo]]
+id = "google/gemini-3.5-flash-lite"   # solo revisor; clave: scripts/pi/alta_google.sh
+grupo_cupo = "google-gratis"
+gratuito = true
+aprobado = true
+roles = ["revisor"]
+
 [lider]                       # opcional; solo para mostrarlo en la pizarra
 herramienta = "claude-code"
 maquina = "laptop"

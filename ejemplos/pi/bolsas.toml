@@ -26,6 +26,14 @@ seguridad = "documentado"
 fuente = "https://kilo.ai/docs/gateway/usage-and-billing"
 
 [[bolsa]]
+proveedor = "google"
+nombre = "Google AI Studio"
+cuota = "Una por proyecto de Google. Las cifras de tu cuenta se ven en AI Studio; el día se renueva a medianoche del Pacífico."
+seguridad = "documentado"
+fuente = "https://aistudio.google.com/docs/rate-limits"
+privacidad = "En el plan gratis, Google usa lo que recibe para mejorar sus productos."
+
+[[bolsa]]
 proveedor = "llamacpp"
 nombre = "En la máquina"
 cuota = "Sin cuota: corre en la Pi."
@@ -78,3 +86,12 @@ privacidad = "Guarda y usa lo que recibe para mejorar el modelo."
 [[modelo]]
 id = "opencode/flint-v1.1-free"
 privacidad = "Puede usar lo que recibe para mejorar el modelo; lo guarda 30 días."
+
+# Google tiene modelos gratis y de pago: se marca uno por uno.
+[[modelo]]
+id = "google/gemini-3.8-flash"
+gratuito = true
+
+[[modelo]]
+id = "google/gemini-3.5-flash-lite"
+gratuito = true

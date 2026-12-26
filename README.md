@@ -174,6 +174,8 @@ Corre la compuerta; si aprueba, manda al revisor el diff, la salida real de pyte
 
 `sudo sh scripts/pi/alta_openrouter.sh` guarda una clave de OpenRouter para el revisor de OpenCode (la pide sin mostrarla). Antes de poner un modelo suyo en una ficha, examínalo con `prueba_revisor.py --agente pi-opencode-revisor --modelo openrouter/...`.
 
+`sudo sh scripts/pi/alta_google.sh` hace lo mismo con una clave de Google AI Studio. Solo quedan a la vista los modelos de Google marcados como gratuitos en `bolsas.toml` y en la ficha; se examinan desde «Modelos» y, si aprueban, se añaden en «Revisores». En el plan gratis Google usa lo que recibe para mejorar sus productos: no lo uses en proyectos con datos o código que no puedas compartir.
+
 ### Director de lote (paso 5)
 
 ```
