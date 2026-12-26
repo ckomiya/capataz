@@ -1,5 +1,6 @@
 """Servicio (paso 6f): qué hace con el lote pendiente según cómo termine. Sin systemd ni red."""
 import json
+import signal
 import time
 from pathlib import Path
 
@@ -130,3 +131,25 @@ def test_si_el_lote_anoto_cuando_se_renueva_el_cupo_vuelve_entonces(tmp_path):
     (pizarra / "estado.json").write_text(json.dumps({"pausa": {"renueva": time.time() + 3600}}), encoding="utf-8")
     _, esperas, _, _ = correr(ruta, [3, 0])
     assert esperas == [pytest.approx(3720, abs=30)]
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="solo en Linux")
+@pytest.mark.parametrize("empezado", [True, False])
+def test_detener_corta_el_lote_y_lo_deja_para_reanudar(tmp_path, monkeypatch, empezado):
+    monkeypatch.setattr(servicio, "MIRAR_DETENER_S", 0.05)
+    ruta, pizarra = trabajo(tmp_path)
+    if empezado:
+        (pizarra / "estado.json").write_text(json.dumps(
+            {"tareas": [{"id": "T1", "estado": "aprobada"}, {"id": "T2", "estado": "en_curso"}]}), encoding="utf-8")
+
+    def lanzar(args):
+        servicio.marca_detener(ruta).touch()
+        time.sleep(30)
+
+    assert servicio.correr(ruta, lanzar, lambda *a: None) == 0
+    assert not ruta.exists() and not servicio.marca_detener(ruta).exists()
+    parado = ruta.with_name(ruta.name + ".parado")
+    assert parado.exists() == empezado
+    if empezado:
+        assert json.loads((pizarra / "estado.json").read_text(encoding="utf-8"))["parado"] is True
+        assert '"tarea": "T2"' in (pizarra / "registro.jsonl").read_text(encoding="utf-8")
