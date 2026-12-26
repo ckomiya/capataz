@@ -378,7 +378,7 @@ Al elegir modelo se ofrecen los gratuitos de cada servidor y los de pago dados d
 (`sudo sh scripts/pi/alta_deepseek.sh` para DeepSeek); los de pago o sin probar piden confirmación. Si el servidor de
 un modelo ya no lo ofrece, sale como **No disponible** (sin respuesta del servidor no se marca nada).
 
-Un lote corriendo o en pausa tiene el botón **Detener**: corta la tarea en curso y lo deja como detenido. Se continúa con `/reanudar` en Telegram (la tarea cortada empieza de nuevo); si aún no había empezado, vuelve a estar pendiente. Vale para lotes lanzados después de actualizar.
+Un lote corriendo o en pausa tiene el botón **Detener**: corta la tarea en curso y lo deja como detenido. Se continúa con el botón **Reanudar** o con `/reanudar` en Telegram (mismo worker; la tarea cortada empieza de nuevo); en un lote en pausa, **Reanudar** reintenta ya; si aún no había empezado, vuelve a estar pendiente. Vale para lotes lanzados después de actualizar.
 
 Reglas entre lotes (sin IA; las aplica el botón, no la orden a mano):
 

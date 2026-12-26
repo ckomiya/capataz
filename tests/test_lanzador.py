@@ -330,3 +330,26 @@ def test_detener_deja_la_marca_junto_al_pendiente_de_ese_lote(mundo, tmp_path):
         web_config.fichas(fichas)["ficha.toml"], casa, traer_antes=False)}}
     html = web_config.pagina_lotes(web_config.fichas(fichas), "ficha.toml", catalogo, False, "t")
     assert b"value=detener" in html
+
+
+def test_reanudar_devuelve_el_lote_detenido_a_pendiente(mundo, tmp_path):
+    fichas, casa, clon = mundo
+    pizarra = tmp_path / "pz" / "L-001"
+    pizarra.mkdir(parents=True)
+    (pizarra / "estado.json").write_text(json.dumps({"parado": True, "tareas": [{"estado": "en_curso"}]}),
+                                         encoding="utf-8")
+    parado = casa / "trabajo-pendiente.json.parado"
+    parado.write_text(json.dumps({"args": ["/p/lotes/L-001", "--repo", str(clon), "--pizarra", str(pizarra)]}),
+                      encoding="utf-8")
+
+    def pedir(accion, ident):
+        solicitud = {"accion": accion, "ficha": "ficha.toml", "lote": ident, "hora": time.time()}
+        return lanzador.cumplir(solicitud, fichas, casa, tmp_path / "pz")
+
+    catalogo = {"hora": time.time(), "proyectos": {"ficha.toml": lanzador.proyecto_de(
+        web_config.fichas(fichas)["ficha.toml"], casa, traer_antes=False)}}
+    assert b"value=reanudar" in web_config.pagina_lotes(web_config.fichas(fichas), "ficha.toml", catalogo, False, "t")
+    assert "nada que reanudar" in pedir("reanudar", "L-002")
+    assert "Reanudado: L-001" in pedir("reanudar", "L-001")
+    assert not parado.exists()
+    assert "--reanudar" in json.loads((casa / "trabajo-pendiente.json").read_text(encoding="utf-8"))["args"]
