@@ -111,9 +111,57 @@ def test_examinar_todo_salta_lo_de_hoy_avisa_con_nombres_y_caduca(tmp_path, monk
     assert "2 de 2" in texto and "worker aprobó (30 s), revisor 6 de 6." in texto and len(ordenes) == 2
     assert "revisor 6 de 6" in examen.mensaje(tmp_path)
     examen.pedir(tmp_path, [MODELO], list(examen.TIPOS), todo=True)
-    assert "ya tiene resultado de hoy" in examen.cumplir(tmp_path, PI, todas, _catalogo(todas),
+    assert "Nada que examinar" in examen.cumplir(tmp_path, PI, todas, _catalogo(todas),
                                                          _correr(salidas, ordenes), HOY)
     assert len(ordenes) == 2
     ahora = time.time()
     monkeypatch.setattr(examen.time, "time", lambda: ahora + examen.AVISO_S + 1)
     assert examen.mensaje(tmp_path) == ""
+
+
+def _guardar(casa, hechos):
+    examen._escribir(examen.carpeta(casa) / "resultados.json", hechos)
+
+
+def test_no_repite_lo_aprobado_en_la_semana_pero_si_lo_viejo_y_lo_fallado():
+    disponibles = {m: {"worker": ()} for m in ("zen/reciente", "zen/viejo", "zen/fallo", "zen/mudo")}
+    hechos = {"zen/reciente": {"worker": {"fecha": "2026-02-23", "texto": "aprobó (5 s)"}},
+              "zen/viejo": {"worker": {"fecha": "2026-02-22", "texto": "aprobó (5 s)"}},
+              "zen/fallo": {"worker": {"fecha": "2026-02-28", "texto": "no aprobó"}},
+              "zen/mudo": {"worker": {"fecha": "2026-03-01", "texto": "sin juicio"}}}
+    plan = examen.planear(list(disponibles), ["worker"], disponibles, hechos, HOY, True,
+                          {"bolsas": {}, "modelos": {}}, Path("no-existe"))
+    assert [m for m, _ in plan] == ["zen/fallo", "zen/mudo", "zen/viejo"]
+
+
+def test_dos_sin_juicio_seguidos_dejan_la_bolsa(tmp_path):
+    todas, ordenes = web_config.fichas(PI), []
+    modelos = [f"opencode/{n}-free" for n in "abc"] + ["kilo/inventado/d:free"]
+    agentes = {a["nombre"]: modelos for a in todas["ficha-monitor.toml"]["agente"]}
+    catalogo = {"hora": time.time(), "proyectos": {"ficha-monitor.toml": {"modelos": agentes}}}
+    salidas = {"prueba_worker.py": (2, "ERROR  sin cupo")}
+    examen.pedir(tmp_path, modelos, ["worker"], todo=True)
+    texto = examen.cumplir(tmp_path, PI, todas, catalogo, _correr(salidas, ordenes), HOY, tmp_path / "no-existe")
+    assert [o[-4 if o[-1] == "--cualquiera" else -3] for o in ordenes] == [
+        "kilo/inventado/d:free", "opencode/a-free", "opencode/b-free"]
+    assert "3 de 4" in texto and "se dejó el resto" in texto
+
+
+def test_openrouter_al_tope_no_se_toca_y_la_pagina_avisa_cuantos(tmp_path):
+    cuenta = tmp_path / "openrouter.json"
+    modelo = "openrouter/inventado/e:free"
+    disponibles = {modelo: {"worker": ()}, "zen/a": {"worker": ()}}
+    plan = lambda: examen.planear(list(disponibles), ["worker"], disponibles, {}, HOY, True,
+                                  {"bolsas": {}, "modelos": {}}, cuenta)
+    examen._escribir(cuenta, {"usados": 50, "limite": 50, "hora": time.time()})
+    assert plan() == [("zen/a", "worker")]
+    examen._escribir(cuenta, {"usados": 50, "limite": 50, "hora": time.time() - 2 * 86400})
+    assert len(plan()) == 2
+    todas = web_config.fichas(PI)
+    html = web_modelos.pagina(PI, todas, ajustes.leer(), _catalogo(todas), hoy=HOY, casa=tmp_path, token="t",
+                              cuenta=cuenta).decode()
+    assert "Examinar todo (1 modelo, 2 pruebas)" in html
+    _guardar(tmp_path, {MODELO: {"worker": {"fecha": "2026-03-01", "texto": "aprobó (1 s)"}}})
+    html = web_modelos.pagina(PI, todas, ajustes.leer(), _catalogo(todas), hoy=HOY, casa=tmp_path, token="t",
+                              cuenta=cuenta).decode()
+    assert "Examinar todo (1 modelo, 1 prueba)" in html

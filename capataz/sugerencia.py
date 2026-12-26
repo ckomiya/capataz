@@ -5,12 +5,35 @@ modelos: la de su proveedor, salvo que `bolsas.toml` diga que un modelo tiene la
 """
 from __future__ import annotations
 
+import datetime
 import re
+import tomllib
+from pathlib import Path
 
 from . import ajustes
+from .lote import mismo_modelo
 
 MAX_REVISORES = 3
 SIN_CUOTA = "llamacpp"   # corre en la Pi: no se agota
+
+
+def _texto(valor) -> str:
+    return valor if isinstance(valor, str) else ""
+
+
+def leer_bolsas(carpeta: Path) -> dict:
+    """{revisado, bolsas: {proveedor: datos}, modelos: {id: datos}}. Sin archivo o roto: vacío, con su aviso."""
+    res = {"revisado": None, "bolsas": {}, "modelos": {}, "aviso": ""}
+    try:
+        datos = tomllib.loads((Path(carpeta) / "bolsas.toml").read_text(encoding="utf-8"))
+        res["bolsas"] = {b["proveedor"]: b for b in datos.get("bolsa", []) if _texto(b.get("proveedor"))}
+        res["modelos"] = {m["id"]: m for m in datos.get("modelo", []) if _texto(m.get("id"))}
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        res["aviso"] = "No se pudo leer bolsas.toml: las cuotas y la privacidad salen «sin datos»."
+        return res
+    if isinstance(datos.get("revisado"), datetime.date):
+        res["revisado"] = datos["revisado"]
+    return res
 
 
 def bolsa_de(modelo: str, bolsas: dict) -> str:
@@ -36,12 +59,20 @@ def aprobo_revisor(hechos: dict, modelo: str) -> bool:
 
 
 def sugerir(modelos: list[str], hechos: dict, bolsas: dict) -> dict:
-    """{worker, respaldo, revisores}: el worker más rápido, un respaldo de otra bolsa y hasta tres revisores."""
+    """{worker, respaldo, revisores}: el worker más rápido, un respaldo de otra bolsa y hasta tres revisores.
+
+    Los revisores son modelos distintos entre sí y del worker, aunque vengan de otro proveedor; el modelo del respaldo
+    va al final.
+    """
     workers = sorted((s, m) for m in modelos if (s := segundos_worker(hechos, m)) is not None)
     worker = workers[0][1] if workers else None
     respaldo = next((m for _, m in workers[1:] if bolsa_de(m, bolsas) != bolsa_de(worker, bolsas)), None)
-    revisores = sorted((m for m in modelos if m != worker and aprobo_revisor(hechos, m)),
-                       key=lambda m: (worker is not None and bolsa_de(m, bolsas) == bolsa_de(worker, bolsas), m))
+    orden = sorted((m for m in modelos if not mismo_modelo(m, worker) and aprobo_revisor(hechos, m)),
+                   key=lambda m: (mismo_modelo(m, respaldo), worker is not None and bolsa_de(m, bolsas) == bolsa_de(worker, bolsas), m))
+    revisores: list[str] = []
+    for m in orden:
+        if not any(mismo_modelo(m, r) for r in revisores):
+            revisores.append(m)
     return {"worker": worker, "respaldo": respaldo, "revisores": revisores[:MAX_REVISORES]}
 
 
@@ -60,7 +91,7 @@ def por_bolsa(modelos: list[str], hechos: dict, bolsas: dict) -> dict[str, dict]
 
 def misma_bolsa(worker: str | None, revisores: list[str], bolsas: dict) -> str:
     """La bolsa que comparten el worker y todos los revisores que pueden juzgarlo; '' si no es así."""
-    otros = [r for r in revisores if r != worker]   # nadie revisa lo que programó con su mismo modelo
+    otros = [r for r in revisores if not mismo_modelo(r, worker)]   # nadie revisa lo que programó con su mismo modelo
     if not worker or not otros:
         return ""
     bolsa = bolsa_de(worker, bolsas)
