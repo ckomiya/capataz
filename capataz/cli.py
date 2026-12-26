@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
             p.error("servicio necesita --trabajo-pendiente")
         def lanzar(args):
             from . import examen
-            with examen.cerrojo(Path.home()):   # si hay un examen usando la carpeta del worker, espera
+            with examen.cerrojo(Path.home(), compartido=True):   # espera a un examen, no a otro lote
                 return main(["lote", *args])
         return _servicio.correr(a.trabajo_pendiente, lanzar, _avisar_de_trabajo,
                                 paciente=a.paciente,

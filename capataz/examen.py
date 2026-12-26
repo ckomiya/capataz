@@ -50,14 +50,14 @@ def _escribir(ruta: Path, datos) -> None:
 
 
 @contextlib.contextmanager
-def cerrojo(casa: Path, esperar: bool = True):
-    """Dueño de la carpeta de trabajo de la Pi: un examen o un lote, nunca los dos."""
+def cerrojo(casa: Path, esperar: bool = True, compartido: bool = False):
+    """Dueño de la carpeta de trabajo de la Pi: un examen solo, o los lotes (`compartido`), que corren a la vez."""
     import fcntl  # solo Linux: la Pi (la laptop corre únicamente el puente)
 
     ruta = carpeta(casa) / "cerrojo"
     ruta.parent.mkdir(parents=True, exist_ok=True)
     with ruta.open("a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX | (0 if esperar else fcntl.LOCK_NB))
+        fcntl.flock(f, (fcntl.LOCK_SH if compartido else fcntl.LOCK_EX) | (0 if esperar else fcntl.LOCK_NB))
         yield
 
 
@@ -102,7 +102,7 @@ def en_curso(casa: Path) -> str:
     if not estado:
         return ""
     try:
-        with cerrojo(casa, esperar=False):
+        with cerrojo(casa, esperar=False, compartido=True):   # un lote no cuenta como examen
             return ""   # el servicio murió a medias: no queda nada corriendo
     except (OSError, ImportError):
         return str(estado.get("texto") or "Examinando…")
