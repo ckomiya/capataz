@@ -165,3 +165,20 @@ def test_openrouter_al_tope_no_se_toca_y_la_pagina_avisa_cuantos(tmp_path):
     html = web_modelos.pagina(PI, todas, ajustes.leer(), _catalogo(todas), hoy=HOY, casa=tmp_path, token="t",
                               cuenta=cuenta).decode()
     assert "Examinar todo (1 modelo, 1 prueba)" in html
+
+
+def test_dos_lotes_toman_el_cerrojo_a_la_vez_y_un_examen_espera(tmp_path):
+    def libre(**k):
+        try:
+            with examen.cerrojo(tmp_path, esperar=False, **k):
+                return True
+        except OSError:
+            return False
+
+    with examen.cerrojo(tmp_path, compartido=True):   # un lote corriendo
+        assert libre(compartido=True) and not libre()
+        examen._escribir(examen.carpeta(tmp_path) / "en_curso.json", {"texto": "Examinando x"})
+        assert examen.en_curso(tmp_path) == ""   # resto de un examen caído: no es un examen en marcha
+    with examen.cerrojo(tmp_path):   # un examen
+        assert not libre(compartido=True)
+        assert examen.en_curso(tmp_path) == "Examinando x"
