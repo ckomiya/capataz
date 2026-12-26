@@ -335,53 +335,58 @@ class ClienteOpenCode:
             return ResultadoTarea(estado, round(self.reloj() - inicio, 1), motivo, sid,
                                   texto_asistente(crudo), crudo, quieta)
 
-        while True:
-            self.dormir(lim.sondeo_s)
-            ahora = self.reloj()
-            crudo = self.mensajes(sid)
-            h = hashlib.sha256(crudo.encode()).hexdigest()
-            if h != huella:
-                huella, ultimo_cambio = h, ahora
-                observador = getattr(self, "observador", None)
-                if observador:  # para el monitor; nunca decide nada
-                    observador(crudo)
-            oc, entrada = self.estado_de(sid)
-            if self.sin_red:
-                caido_desde = ahora if caido_desde is None else caido_desde
-                if ahora - caido_desde >= lim.sin_conexion_s:  # no se aborta: no hay con quién hablar
-                    return ResultadoTarea("sin_conexion", round(ahora - inicio, 1),
-                                          f"{round(lim.sin_conexion_s)} s sin respuesta del servidor", sid,
-                                          quieta_tras_abort=False)
-                continue
-            caido_desde = None
-            # Sin cupo, OpenCode no escribe ningún mensaje: reintenta callado y solo lo dice en el estado.
-            if isinstance(entrada, dict) and entrada.get("type") == "retry":
-                accion = entrada.get("action")
-                accion = accion if isinstance(accion, dict) else {}
-                if accion.get("reason") in REINTENTO_POR_CUPO or hay_cupo(json.dumps(entrada, ensure_ascii=False)):
-                    res = cierre("limite_cupo", "OpenCode avisó de un límite de cupo: "
-                                 f"{str(entrada.get('message'))[:200]}", crudo, abortar=True)
-                    res.renueva = hora_de_reintento(entrada)
-                    return res
-            vio_ocupada = vio_ocupada or bool(oc)
-            if oc is False:  # volver a leer: el último mensaje pudo llegar justo después de la lectura anterior
+        try:
+            while True:
+                self.dormir(lim.sondeo_s)
+                ahora = self.reloj()
                 crudo = self.mensajes(sid)
-                if hashlib.sha256(crudo.encode()).hexdigest() != huella:
-                    huella, ultimo_cambio = hashlib.sha256(crudo.encode()).hexdigest(), ahora
+                h = hashlib.sha256(crudo.encode()).hexdigest()
+                if h != huella:
+                    huella, ultimo_cambio = h, ahora
+                    observador = getattr(self, "observador", None)
+                    if observador:  # para el monitor; nunca decide nada
+                        observador(crudo)
+                oc, entrada = self.estado_de(sid)
+                if self.sin_red:
+                    caido_desde = ahora if caido_desde is None else caido_desde
+                    if ahora - caido_desde >= lim.sin_conexion_s:  # no se aborta: no hay con quién hablar
+                        return ResultadoTarea("sin_conexion", round(ahora - inicio, 1),
+                                              f"{round(lim.sin_conexion_s)} s sin respuesta del servidor", sid,
+                                              quieta_tras_abort=False)
+                    continue
+                caido_desde = None
+                # Sin cupo, OpenCode no escribe ningún mensaje: reintenta callado y solo lo dice en el estado.
+                if isinstance(entrada, dict) and entrada.get("type") == "retry":
+                    accion = entrada.get("action")
+                    accion = accion if isinstance(accion, dict) else {}
+                    if accion.get("reason") in REINTENTO_POR_CUPO or hay_cupo(json.dumps(entrada, ensure_ascii=False)):
+                        res = cierre("limite_cupo", "OpenCode avisó de un límite de cupo: "
+                                     f"{str(entrada.get('message'))[:200]}", crudo, abortar=True)
+                        res.renueva = hora_de_reintento(entrada)
+                        return res
+                vio_ocupada = vio_ocupada or bool(oc)
+                if oc is False:  # volver a leer: el último mensaje pudo llegar justo después de la lectura anterior
+                    crudo = self.mensajes(sid)
+                    if hashlib.sha256(crudo.encode()).hexdigest() != huella:
+                        huella, ultimo_cambio = hashlib.sha256(crudo.encode()).hexdigest(), ahora
 
-            if hay_cupo(crudo):
-                return cierre("limite_cupo", "OpenCode avisó de un límite de cupo", crudo, abortar=oc is not False)
-            error = error_del_asistente(crudo)
-            if error:
-                return cierre("error", f"OpenCode informó un error: {error}", crudo, abortar=oc is not False)
-            estable = ahora - ultimo_cambio >= 2 * lim.sondeo_s
-            if oc is False and (vio_ocupada or ahora - inicio > 15) and (texto_asistente(crudo) or estable and vio_ocupada):
-                return cierre("terminada", "", crudo)
-            if ahora - inicio >= lim.total_s:
-                return cierre("tiempo_agotado", f"pasaron {round(lim.total_s)} s", crudo, abortar=True)
-            if ahora - ultimo_cambio >= lim.inactividad_s:
-                return cierre("sin_actividad", f"{round(lim.inactividad_s)} s sin novedades: ¿permiso pendiente?",
-                              crudo, abortar=True)
+                if hay_cupo(crudo):
+                    return cierre("limite_cupo", "OpenCode avisó de un límite de cupo", crudo, abortar=oc is not False)
+                error = error_del_asistente(crudo)
+                if error:
+                    return cierre("error", f"OpenCode informó un error: {error}", crudo, abortar=oc is not False)
+                estable = ahora - ultimo_cambio >= 2 * lim.sondeo_s
+                if oc is False and (vio_ocupada or ahora - inicio > 15) and (texto_asistente(crudo) or estable and vio_ocupada):
+                    return cierre("terminada", "", crudo)
+                if ahora - inicio >= lim.total_s:
+                    return cierre("tiempo_agotado", f"pasaron {round(lim.total_s)} s", crudo, abortar=True)
+                if ahora - ultimo_cambio >= lim.inactividad_s:
+                    return cierre("sin_actividad", f"{round(lim.inactividad_s)} s sin novedades: ¿permiso pendiente?",
+                                  crudo, abortar=True)
+        except BaseException as e:
+            if not isinstance(e, Exception):   # detenido desde fuera: la sesión no debe seguir trabajando
+                self.abortar(sid)
+            raise
 
 
 def cliente_desde_ficha(ruta_ficha, nombre: str | None = None, cualquiera: bool = False, **extra):

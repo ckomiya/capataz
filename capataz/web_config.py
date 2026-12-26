@@ -184,7 +184,7 @@ def _etiqueta(datos: dict, modelo: str, marca: str = "", programa: str = "") -> 
 
 # --- lotes ---------------------------------------------------------------------------------------------
 CATALOGO_VIEJO_S = 300
-NOMBRES_ACCION = {"ejecutar": "Ejecutar", "descartar": "No lo voy a fusionar"}
+NOMBRES_ACCION = {"ejecutar": "Ejecutar", "descartar": "No lo voy a fusionar", "detener": "Detener"}
 
 
 def _lotes_de(catalogo: dict, nombre: str) -> dict | None:
@@ -232,7 +232,12 @@ def pagina_lotes(todas: dict[str, dict], nombre: str, catalogo: dict, esperando:
                 partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=ejecutar>"
                               f"<select name=worker aria-label='Worker para {ident}'>{opciones}</select> "
                               "<button class=primario>Ejecutar</button></form>")
+            elif estado in ("corriendo", "en pausa"):
+                partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=detener>"
+                              f"<button>{NOMBRES_ACCION['detener']}</button></form>")
             elif estado in ("sin fusionar", "detenido"):
+                if estado == "detenido":
+                    partes.append("<p class=suave>Para continuarlo, escribe /reanudar en Telegram.</p>")
                 partes.append(f"<form action=/confirmar>{ocultos}<input type=hidden name=accion value=descartar>"
                               f"<button>{NOMBRES_ACCION['descartar']}</button></form>")
             partes.append("</div>")
@@ -251,6 +256,9 @@ def pagina_confirmar(todas: dict[str, dict], catalogo: dict, pedido: dict, token
                f"<p>Proyecto <b>{escape(datos['proyecto'])}</b></p>"]
     if accion == "ejecutar":
         detalle.append(f"<p>Worker <b>{escape(worker)}</b></p>")
+    elif accion == "detener":
+        detalle.append("<p>Se corta la tarea en curso; las ya aprobadas se conservan. Si la continúas con /reanudar, "
+                       "la tarea cortada empieza de nuevo.</p>")
     else:
         detalle.append("<p>Sus archivos dejan de retener a otros lotes. La rama no se borra.</p>")
     ocultos = "".join(f"<input type=hidden name={k} value='{escape(v)}'>" for k, v in

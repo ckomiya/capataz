@@ -24,6 +24,7 @@ from .escucha import _PENDIENTE
 from .ficha import HERRAMIENTAS
 from .opencode_api import ErrorApi, cliente_desde_ficha
 from .paquete import RE_TAREA, _cabecera_y_secciones, _lista, lotes_previos
+from .servicio import marca_detener
 from .web_config import fichas, nombre_maquina
 from . import ajustes
 
@@ -148,6 +149,18 @@ def _pendientes(casa: Path, repo: str) -> tuple[dict[str, str], dict[str, str]]:
             else:
                 situaciones[lote] = "en pausa" if (Path(casa) / f"{nombre}.durmiendo").exists() else "corriendo"
     return situaciones, ocupadas
+
+
+def _pendiente_de(casa: Path, repo: str, ident: str) -> Path | None:
+    """El archivo pendiente con que corre ese lote de ese proyecto."""
+    for ruta in sorted(Path(casa).glob("trabajo-pendiente*.json")):
+        args = _leer_json(ruta, {}).get("args") or []
+        try:
+            if Path(args[0]).name == ident and Path(args[args.index("--repo") + 1]).name == repo:
+                return ruta
+        except (IndexError, ValueError, TypeError):
+            continue
+    return None
 
 
 def bloqueo(lote: dict, todos: list[dict]) -> str:
@@ -319,6 +332,12 @@ def cumplir(solicitud: dict, carpeta_fichas: Path, casa: Path, pizarras: Path, c
         ruta = carpeta(casa) / "descartados.json"
         _escribir_json(ruta, sorted({*_leer_json(ruta, []), f"{repo}/{ident}"}))
         return f"{ident} ya no retiene sus archivos. Su rama no se borró."
+    if accion == "detener":
+        pendiente = _pendiente_de(casa, repo, ident)
+        if pendiente is None:
+            return f"{ident} no está corriendo: no hay nada que detener."
+        marca_detener(pendiente).touch()
+        return f"Se pidió detener {ident}. En unos segundos queda detenido; se continúa con /reanudar en Telegram."
     if accion != "ejecutar":
         return "Solicitud no válida."
     if proyecto["aviso"]:

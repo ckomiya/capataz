@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.cookiejar import CookieJar
@@ -311,3 +312,21 @@ def test_elegir_un_modelo_de_pago_a_pedido(mundo, monkeypatch):
     assert next(m for m in lista["modelo"] if m["id"] == "deepseek/deepseek-otro")["gratuito"] is False
     html = web_equipos.pagina_workers(todas, nuevos, "t", catalogo).decode()
     assert "DeepSeek · de pago" in html and "nuevo · OpenCode · gratis (sin probar)" in html and "name=confirmo" in html
+
+
+def test_detener_deja_la_marca_junto_al_pendiente_de_ese_lote(mundo, tmp_path):
+    fichas, casa, clon = mundo
+    pendiente = casa / "trabajo-pendiente.json"
+    pendiente.write_text(json.dumps({"args": ["/p/lotes/L-001", "--repo", str(clon)]}), encoding="utf-8")
+
+    def pedir(ident):
+        solicitud = {"accion": "detener", "ficha": "ficha.toml", "lote": ident, "hora": time.time()}
+        return lanzador.cumplir(solicitud, fichas, casa, tmp_path / "pz")
+
+    assert "no hay nada que detener" in pedir("L-002")
+    assert "Se pidió detener L-001" in pedir("L-001")
+    assert (casa / "trabajo-pendiente.json.detener").exists()
+    catalogo = {"hora": time.time(), "proyectos": {"ficha.toml": lanzador.proyecto_de(
+        web_config.fichas(fichas)["ficha.toml"], casa, traer_antes=False)}}
+    html = web_config.pagina_lotes(web_config.fichas(fichas), "ficha.toml", catalogo, False, "t")
+    assert b"value=detener" in html

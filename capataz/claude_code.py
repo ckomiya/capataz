@@ -178,6 +178,14 @@ class ClienteClaude:
         if al_abrir:
             al_abrir(sid)
         inicio, caido_desde = self.reloj(), None
+        try:
+            return self._seguir(sid, lim, inicio, caido_desde)
+        except BaseException as e:
+            if not isinstance(e, Exception):   # detenido desde fuera: que no siga escribiendo
+                self.abortar(sid)
+            raise
+
+    def _seguir(self, sid: str, lim: Limites, inicio: float, caido_desde) -> ResultadoTarea:
         while True:
             self.dormir(lim.sondeo_s)
             ahora = self.reloj()

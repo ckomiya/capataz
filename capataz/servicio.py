@@ -8,8 +8,10 @@ El archivo se renombra (.hecho, .parado, .fallido) para no repetir ni reenviar a
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import signal
 import time
 from pathlib import Path
 
@@ -17,6 +19,58 @@ ESPERA_CUPO_S = 6 * 3600                        # F3
 ESPERAS_ARRANQUE = [5, 10, 30] + [60] * 17      # unos 18 minutos sin servidor o sin red
 ESPERA_DEV_S = 300                              # después, con un dev que puede estar apagado
 UNA_CORRIDA_LARGA_S = 600                       # si el lote avanzó este rato, los fallos anteriores no cuentan
+MIRAR_DETENER_S = 2
+TERMINALES = ("aprobada", "escalada", "bloqueada")
+
+
+class Detenido(BaseException):
+    """Chris pulsó «Detener». No es un Exception: ningún manejo de errores del lote debe tragárselo."""
+
+
+def marca_detener(ruta: Path) -> Path:
+    """El archivo que, junto al pendiente, pide detener ese lote (lo deja el lanzador)."""
+    return ruta.with_name(ruta.name + ".detener")
+
+
+@contextlib.contextmanager
+def _atento(marca: Path):
+    """Mientras dura, si aparece la marca se interrumpe lo que se esté haciendo (solo en la Pi: usa SIGALRM)."""
+    if not hasattr(signal, "SIGALRM"):
+        yield
+        return
+
+    def mirar(*_):
+        if marca.exists():
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            raise Detenido
+
+    antes = signal.signal(signal.SIGALRM, mirar)
+    signal.setitimer(signal.ITIMER_REAL, MIRAR_DETENER_S, MIRAR_DETENER_S)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, antes)
+
+
+def _detener(ruta: Path) -> None:
+    """Deja el lote como parado por Chris, para /reanudar. Si aún no había empezado, vuelve a estar pendiente."""
+    from .lote import Pizarra
+    try:
+        _, carpeta = leer_trabajo(ruta)
+    except ValueError:
+        return
+    if not (carpeta / "estado.json").exists():
+        ruta.unlink(missing_ok=True)
+        return
+    pizarra = Pizarra(carpeta)
+    pizarra.cargar()
+    pizarra.estado["parado"] = True
+    pizarra.guardar()
+    tarea = next((t["id"] for t in pizarra.estado.get("tareas", []) if t.get("estado") not in TERMINALES), None)
+    pizarra.anotar("lote_parado", tarea=tarea)
+    pizarra.actividad(None)
+    _apartar(ruta, "parado")
 
 
 def _apartar(ruta: Path, como: str) -> None:
@@ -75,6 +129,19 @@ def correr(ruta: Path, lanzar, avisar, dormir=time.sleep, reloj=time.monotonic, 
     `paciente` es para un dev que no es la Pi (p. ej. la laptop apagada): el lote lo espera, no se abandona.
     """
     ruta = Path(ruta)
+    marca = marca_detener(ruta)
+    try:
+        with _atento(marca):
+            return _correr(ruta, lanzar, avisar, dormir, reloj, paciente, pausar)
+    except Detenido:
+        print("Lote detenido desde la web.", flush=True)
+        _detener(ruta)
+        return 0
+    finally:
+        marca.unlink(missing_ok=True)
+
+
+def _correr(ruta: Path, lanzar, avisar, dormir, reloj, paciente: bool, pausar) -> int:
     try:
         args, pizarra = leer_trabajo(ruta)
     except ValueError as e:
