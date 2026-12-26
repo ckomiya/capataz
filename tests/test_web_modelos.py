@@ -81,3 +81,9 @@ def test_sugerencia_y_cupo_aparte_en_la_pagina(tmp_path):
     assert "Worker: uno (aprobó en 12 s)" in texto and "Worker: dos (aprobó en 40 s)" in texto and "Revisor: dos (6 de 6)" in texto
     assert "Para usar: worker <b>uno</b>; respaldo <b>dos</b>; revisores <b>dos</b>." in texto
     assert "cupo aparte: dos" in texto and "Su propio tope diario" in texto
+
+
+def test_de_google_solo_salen_los_marcados_como_gratuitos():
+    bolsas = web_modelos.leer_bolsas(Path(__file__).resolve().parent.parent / "ejemplos" / "pi")
+    assert web_modelos.es_gratuito("google/gemini-3.8-flash", bolsas)
+    assert not web_modelos.es_gratuito("google/gemini-3.1-pro-preview", bolsas)
